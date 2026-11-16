@@ -331,6 +331,9 @@ Deno.test("REQ-055: the list is the department's — a manager's save sets all t
     // The VO dashboard follows the list and can't change it.
     await page.goto("/api/logout");
     await signIn(page, vo, "/vo");
+    // All time through now: on a Monday the default window is last week and
+    // would leave out these audits from an hour ago (REQ-040).
+    await page.goto(`/vo?since=0&until=${Date.now()}`);
     expect(await page.locator("#vo-byq").isChecked(), "the VO's box is checked by default too");
     const voIds = await page.locator("#vo-queue-table tr[data-finding-id]").evaluateAll(
       // deno-lint-ignore no-explicit-any

@@ -277,3 +277,81 @@ Deno.test("REQ-052: when the queue moves to the next appeal, the player loads th
     expect(true, "the player switched to the next appeal's recording");
     await page.locator(".bottom-bar .bb-play").hover(); // a frame: the next appeal, its recording loaded
   }));
+
+// ── REQ-062: a hold never outlives its overturn ─────────────────────────────
+
+/** The page asked for `id` shows something else: either "All caught up", or a
+ *  different appeal that has an overturn to decide. Ends on a frame of it. */
+// deno-lint-ignore no-explicit-any
+async function showsInsteadOf(page: any, expect: any, id: string): Promise<void> {
+  const panel = page.locator("#ovr-panel");
+  await panel.waitFor();
+  if (await panel.locator(".verdict-caught-up").count()) {
+    expect(await panel.getByText("All caught up").isVisible(), `instead of ${id}: All caught up`);
+    await panel.locator(".verdict-caught-up h2").hover();
+    return;
+  }
+  const chip = panel.locator(".verdict-meta-chip", { hasText: "Audit" });
+  const shown = (await chip.locator("strong").innerText()).trim();
+  expect(shown !== id, `instead of ${id}, the page shows a different appeal (${shown})`);
+  expect(await panel.locator(".verdict-footer").getByRole("button", { name: "Keep Overturn" }).isVisible(), "one that has an overturn to decide");
+  await chip.hover(); // a frame: the appeal on screen, not the upheld one
+}
+
+/** Something on the judge queue, so /judge shows an item and its Back key works. */
+async function fillerJudgeItem(): Promise<void> {
+  const id = `e2e-ovr-fill-${tag()}`;
+  await saveFinding(ORG, {
+    id, findingStatus: "finished", owner: "e2e-tm@monsterrg.com", completedAt: Date.now(),
+    answeredQuestions: [{ header: "Correct Location", populated: "Location stated?", thinking: "", defense: "", answer: "No" }],
+    record: { RecordId: "900302" },
+  } as unknown as Parameters<typeof saveFinding>[1]);
+  await saveAppeal(ORG, { findingId: id, appealedAt: Date.now(), status: "pending", auditor: "e2e-tm@monsterrg.com", appealedQuestions: ["0"] });
+  await setStored("judge-pending", ORG, [id, 0], {
+    findingId: id, questionIndex: 0, header: "Correct Location", populated: "", thinking: "", defense: "", answer: "No",
+  });
+  await setStored("judge-audit-pending", ORG, [id], 1);
+}
+
+Deno.test("REQ-062: an appeal the judge went Back on and upheld is not in Overturn Review", (t) =>
+  story(t, async ({ page, expect }) => {
+    const judge = await login("judge");
+    const id = await judgedAppeal(judge, ["uphold", "overturn"]); // the overturn is the judge's last call
+    expect(!!(await getStored("overturn-review", ORG, id)), "held after the overturn");
+    await fillerJudgeItem();
+
+    await signIn(page, judge, "/judge");
+    await page.locator("#hx-findingId").waitFor({ state: "attached" });
+    await page.keyboard.press("b");
+    for (let i = 0; i < 100 && (await getStored("overturn-review", ORG, id)); i++) await new Promise((r) => setTimeout(r, 100));
+    expect.eq(await getStored("overturn-review", ORG, id), null, "Back takes the appeal out of Overturn Review");
+    expect.eq((await getAppeal(ORG, id))?.status, "pending", "it is open for the judge again");
+
+    await recordJudgeDecision(ORG, id, 1, "uphold", judge, "Dates were wrong on the call");
+    for (let i = 0; i < 100 && (await getAppeal(ORG, id))?.status !== "complete"; i++) await new Promise((r) => setTimeout(r, 100));
+    expect.eq((await getAppeal(ORG, id))?.status, "complete", "upheld, the appeal closes");
+
+    await page.goto(`/judge/overturn-review?findingId=${id}`);
+    await page.locator("#ovr-panel").waitFor();
+    expect.eq(await page.getByText(id).count(), 0, "the upheld appeal is nowhere on the Overturn Review page");
+    expect.eq(await page.getByText("nothing to decide here").count(), 0, "no item with nothing to decide");
+    await showsInsteadOf(page, expect, id);
+  }));
+
+Deno.test("REQ-062: a leftover held row with no overturn never shows on the page", (t) =>
+  story(t, async ({ page, expect }) => {
+    const judge = await login("judge");
+    const id = await judgedAppeal(judge, ["uphold", "uphold"]);
+    for (let i = 0; i < 100 && (await getAppeal(ORG, id))?.status !== "complete"; i++) await new Promise((r) => setTimeout(r, 100));
+    // The prod leftover: a closed, all-uphold appeal still carrying a held row.
+    await setStored("overturn-review", ORG, [id], { findingId: id, judge, heldAt: 1, verdicts: {} });
+    await saveAppeal(ORG, { ...(await getAppeal(ORG, id))!, overturnReviewHeldAt: 1 });
+
+    await signIn(page, judge, "/judge");
+    await page.goto(`/judge/overturn-review?findingId=${id}`);
+    await page.locator("#ovr-panel").waitFor();
+    expect.eq(await page.getByText(id).count(), 0, "the leftover is not shown, even asked for by id and oldest in the queue");
+    expect.eq(await page.getByText("nothing to decide here").count(), 0, "no item with nothing to decide");
+    expect.eq(await getStored("overturn-review", ORG, id), null, "and the leftover row is cleared");
+    await showsInsteadOf(page, expect, id);
+  }));

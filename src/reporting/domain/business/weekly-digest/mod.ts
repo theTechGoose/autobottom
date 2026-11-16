@@ -190,7 +190,7 @@ function shiftRank(label: string): number {
 
 /** Where a row's appeal stands. "decided" is the honest word for an appeal
  *  whose direction could not be recovered. */
-export function auditAppeal(row: ReportRow): AuditAppeal {
+function auditAppeal(row: ReportRow): AuditAppeal {
   if (row.appealStatus === "pending") return { decision: "pending" };
   if (row.appealStatus !== "complete") return { decision: "none" };
   if (row.appealOutcome === "denied") return { decision: "denied" };
@@ -217,7 +217,7 @@ function addAppeals(into: AppealCounts, from: AppealCounts): void {
 
 /** "Appealed: 40 (5 pending) · Overturned: 3 / 35 decided" — the overturns
  *  read against the appeals a judge has actually decided. */
-export function appealLine(c: AppealCounts): string {
+function appealLine(c: AppealCounts): string {
   if (c.appealed === 0) return "Appealed: 0";
   const pending = c.pending > 0 ? ` (${c.pending} pending)` : "";
   return `Appealed: ${c.appealed}${pending} · Overturned: ${c.overturned} / ${c.decided} decided`;

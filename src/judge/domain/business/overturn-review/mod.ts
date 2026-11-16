@@ -101,6 +101,9 @@ export async function finishJudgedAppeal(
     await holdForOverturnReview(orgId, findingId, judge);
     return "held";
   }
+  // A hold left from an earlier overturn the judge has since taken back
+  // (REQ-062) must not outlive the close.
+  await releaseOverturnHold(orgId, findingId);
   const { postJudgedAudit } = await import("@judge/domain/data/judge-repository/mod.ts");
   await postJudgedAudit(orgId, findingId, judge);
   return "closed";
@@ -112,6 +115,21 @@ async function holdForOverturnReview(orgId: OrgId, findingId: string, judge: str
   const appeal = await getStored<AppealRecord>("appeal", orgId, findingId);
   if (appeal) await setStored("appeal", orgId, [findingId], { ...appeal, overturnReviewHeldAt: now });
   console.log(`[OVERTURN-REVIEW] ${findingId}: held for team review (judge=${judge})`);
+}
+
+/** Take an appeal out of Overturn Review without deciding it: the row goes and
+ *  the appeal stops saying it is held (REQ-062). Called when the judge goes
+ *  Back on one of its questions, when it closes with no overturn, and when the
+ *  queue meets a row with nothing left to decide. No-op when not held. */
+export async function releaseOverturnHold(orgId: OrgId, findingId: string): Promise<void> {
+  const row = await getStored<OverturnReviewRow>(ROW, orgId, findingId);
+  if (row) await deleteStored(ROW, orgId, findingId);
+  const appeal = await getStored<AppealRecord>("appeal", orgId, findingId);
+  if (appeal?.overturnReviewHeldAt) {
+    const { overturnReviewHeldAt: _, ...rest } = appeal;
+    await setStored("appeal", orgId, [findingId], rest);
+  }
+  if (row) console.log(`[OVERTURN-REVIEW] ${findingId}: hold released`);
 }
 
 // ── Read ─────────────────────────────────────────────────────────────────────
@@ -168,12 +186,19 @@ async function hydrate(orgId: OrgId, row: OverturnReviewRow): Promise<OverturnRe
   };
 }
 
-/** Every held appeal's row, oldest first. Cheap — no hydration. */
+/** Every held appeal's row, oldest first. A row whose appeal has no
+ *  overturned question left has nothing for the team to decide: it is released
+ *  on sight and never listed (REQ-062). */
 export async function listOverturnReviewRows(orgId: OrgId): Promise<OverturnReviewRow[]> {
-  return (await listStoredWithKeysAll<OverturnReviewRow>(ROW, orgId))
+  const rows = (await listStoredWithKeysAll<OverturnReviewRow>(ROW, orgId))
     .map(({ value }) => value)
-    .filter((v) => v?.findingId)
-    .sort((a, b) => a.heldAt - b.heldAt);
+    .filter((v) => v?.findingId);
+  const live = await Promise.all(rows.map(async (row) => {
+    if ((await decisionsFor(orgId, row.findingId)).some((d) => d.decision === "overturn")) return row;
+    await releaseOverturnHold(orgId, row.findingId);
+    return null;
+  }));
+  return live.filter((r): r is OverturnReviewRow => r !== null).sort((a, b) => a.heldAt - b.heldAt);
 }
 
 /** The held appeal to show: `findingId` when given and held, else the oldest. */

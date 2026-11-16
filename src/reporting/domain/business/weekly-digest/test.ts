@@ -494,3 +494,11 @@ Deno.test("REQ-058 AMENDMENT: the appeal line is set small (13px), below the 16p
     assertEquals(m![1], "13", `${where}: 13px`);
   }
 });
+
+Deno.test("REQ-060 AMENDMENT: Failed Audits and Overturned Appeals share one fixed column layout, so their columns line up", () => {
+  const page = renderDigestPage(buildDigest(appealWeek(), APPEAL_FAILS), OPTS, LINKS);
+  const card = page.slice(page.indexOf('id="tm-aubri-long"'));
+  const tables = [...card.matchAll(/<table[^>]*table-layout:fixed[^>]*>(<colgroup>.*?<\/colgroup>)/g)].map((m) => m[1]);
+  assertEquals(tables.length, 2, "both tables use a fixed layout with explicit columns");
+  assertEquals(tables[0], tables[1], "the same column widths");
+});

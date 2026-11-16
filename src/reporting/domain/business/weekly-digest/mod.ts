@@ -625,6 +625,15 @@ function idCells(a: DigestAudit, links: PageLinks): string {
   return `<td style="${ID_CELL}color:${D.blue};">${rid}</td><td style="${ID_CELL}color:${D.blue};">${fid}</td>`;
 }
 
+/** Failed Audits and Overturned Appeals sit one above the other in a card, so
+ *  they share fixed column widths — auto-sized, each table drifted to its own
+ *  content and the columns stopped lining up. */
+const AUDIT_COLUMNS = `<colgroup><col style="width:13%"><col style="width:25%"><col style="width:9%"><col style="width:28%"><col style="width:25%"></colgroup>`;
+
+function auditTable(rowsHtml: string): string {
+  return `<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;table-layout:fixed;">${AUDIT_COLUMNS}${rowsHtml}</table>`;
+}
+
 const DECISION_CELL = `padding:6px 0 6px 10px;font-size:12px;white-space:nowrap;`;
 
 /** The audits an appeal brought up to a pass, in the member's card (REQ-060). */
@@ -635,7 +644,7 @@ function pageOverturnedAudits(member: DigestMember, links: PageLinks): string {
     return `<tr>${idCells(a, links)}<td style="padding:6px 10px 6px 0;font-size:12px;font-weight:700;color:${D.green};white-space:nowrap;">${score}</td><td style="padding:6px 0;font-size:12px;color:${D.text};line-height:1.5;">${categoriesCell(a)}</td><td style="${DECISION_CELL}">${appealDecisionCell(a.appeal)}</td></tr>`;
   }).join("");
   const header = `<tr><th style="${TH}">Record ID</th><th style="${TH}">Audit ID</th><th style="${TH}">Score</th><th style="${TH}">Categories</th><th style="${TH}padding-left:10px;">Appeal Decision</th></tr>`;
-  return `<p style="margin:14px 0 6px 0;font-size:13px;font-weight:600;color:${D.bright};">Overturned Appeals (${member.overturnedAudits.length})</p><table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;">${header}${rows}</table>`;
+  return `<p style="margin:14px 0 6px 0;font-size:13px;font-weight:600;color:${D.bright};">Overturned Appeals (${member.overturnedAudits.length})</p>${auditTable(header + rows)}`;
 }
 
 function pageFailedAudits(member: DigestMember, links: PageLinks): string {
@@ -660,7 +669,7 @@ function pageFailedAudits(member: DigestMember, links: PageLinks): string {
   }).join("");
   // Two id columns side by side need labelling or they read as one number.
   const header = `<tr><th style="${TH}">Record ID</th><th style="${TH}">Audit ID</th><th style="${TH}">Score</th><th style="${TH}">Categories</th><th style="${TH}padding-left:10px;">Appeal Decision</th></tr>`;
-  return `<p style="margin:0 0 6px 0;font-size:13px;font-weight:600;color:${D.bright};">${heading}</p><table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;">${header}${rows}</table>`;
+  return `<p style="margin:0 0 6px 0;font-size:13px;font-weight:600;color:${D.bright};">${heading}</p>${auditTable(header + rows)}`;
 }
 
 function pageMemberCard(member: DigestMember, links: PageLinks): string {

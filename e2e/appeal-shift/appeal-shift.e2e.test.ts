@@ -137,3 +137,19 @@ Deno.test("REQ-060: the full report lists audits overturned to 100% under Overtu
     expect.eq(await row.locator("s", { hasText: "Age" }).count(), 1, "Age is struck through");
     expect.eq(await row.locator("s", { hasText: "Travel Dates" }).count(), 1, "Travel Dates is struck through");
   }));
+
+Deno.test("REQ-060 AMENDMENT: in a card, the Failed Audits and Overturned Appeals columns line up", (t) =>
+  story(t, async ({ page, expect }) => {
+    const { config, from } = await seedWeek();
+    await prepareReport(ORG, config);
+    await page.goto(`/r/${await weeklyReportSlug(ORG as unknown as string, config.id, from)}`);
+    const card = page.locator("details", { hasText: "Aubri Long" });
+    await card.locator("summary").click();
+    await card.getByText("Overturned Appeals (1)").waitFor();
+    for (const col of ["Audit ID", "Score", "Categories", "Appeal Decision"]) {
+      const heads = card.locator("th", { hasText: col });
+      expect.eq(await heads.count(), 2, `${col}: one header in each table`);
+      const [a, b] = [await heads.nth(0).boundingBox(), await heads.nth(1).boundingBox()];
+      expect(a && b && Math.abs(a.x - b.x) < 1, `${col} starts at the same x in both tables (${a?.x} vs ${b?.x})`);
+    }
+  }));

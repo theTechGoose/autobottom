@@ -1101,3 +1101,15 @@ report, under the 16px Results headline.
 Tests: `src/reporting/domain/business/weekly-digest/test.ts` — "REQ-058
 AMENDMENT …" (unit). Int/e2e n/a — a style value; the REQ-058 story still
 shows the line.
+
+## REQ-060 AMENDMENT — Failed Audits and Overturned Appeals columns line up
+
+> "these columns need to be aligned?" (Audit ID / Score / Categories / Appeal
+> Decision drifting between the two tables in a card).
+
+Both tables in a card use one fixed column layout (same widths, `table-layout:
+fixed`), so every column starts at the same x in both.
+
+Tests: `src/reporting/domain/business/weekly-digest/test.ts` — "REQ-060
+AMENDMENT …" (unit); `e2e/appeal-shift/appeal-shift.e2e.test.ts` — "REQ-060
+AMENDMENT …" (e2e). Int n/a — layout only.

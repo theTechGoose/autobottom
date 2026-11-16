@@ -468,7 +468,7 @@ function emailGroupSummary(group: DigestGroup): string {
     <div style="padding:20px 24px;background:${L.card};border:1px solid ${L.border};border-radius:8px;margin-bottom:16px;">
       <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin:0 0 14px 0;"><tr>
         <td valign="top" style="padding:0 12px 0 0;font-size:16px;font-weight:700;color:${L.text};">Results: <span style="color:${L.green};">${group.passPct}% Pass</span> <span style="color:${L.muted};">/</span> <span style="color:${L.red};">${group.failPct}% Fail</span></td>
-        <td valign="top" align="right" style="padding:0;font-size:15px;font-weight:600;color:${L.text};">${appealLine(group.appeals)}</td>
+        <td valign="top" align="right" style="padding:3px 0 0 0;font-size:13px;font-weight:600;color:${L.text};">${appealLine(group.appeals)}</td>
       </tr></table>
       <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;table-layout:fixed;max-width:360px;">
         <tr><td style="padding:3px 0;font-size:13px;color:${L.muted};">Total Audits</td><td width="56" align="right" style="padding:3px 0;font-size:13px;font-weight:600;color:${L.text};">${group.total}</td></tr>
@@ -563,7 +563,7 @@ function pageGroupSummary(group: DigestGroup): string {
     <div style="padding:20px 24px;background:${D.card};border:1px solid ${D.border};border-radius:8px;margin-bottom:16px;">
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:6px 16px;margin:0 0 14px 0;">
         <p style="margin:0;font-size:16px;font-weight:700;color:${D.bright};">Results: <span style="color:${D.blue};">${group.passPct}% Pass</span> <span style="color:${D.muted};">/</span> <span style="color:${D.red};">${group.failPct}% Fail</span></p>
-        <p style="margin:0;font-size:15px;font-weight:600;color:${D.bright};">${appealLine(group.appeals)}</p>
+        <p style="margin:0;font-size:13px;font-weight:600;color:${D.bright};">${appealLine(group.appeals)}</p>
       </div>
       <table cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
         <tr><td style="padding:3px 0;font-size:13px;color:${D.muted};">Total Audits</td><td style="padding:3px 0 3px 16px;font-size:13px;font-weight:600;color:${D.bright};text-align:right;width:56px;">${group.total}</td></tr>

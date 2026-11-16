@@ -485,3 +485,12 @@ Deno.test("REQ-060: a team member whose only fail was overturned still shows the
   assert(page.includes("Overturned Appeals (1)"));
   assert(page.includes("1 overturned"), "the collapsed summary line says so");
 });
+
+Deno.test("REQ-058 AMENDMENT: the appeal line is set small (13px), below the 16px Results headline, in the email and the full report", () => {
+  const groups = buildDigest(appealWeek(), APPEAL_FAILS);
+  for (const [where, html] of [["email", renderDigestEmail(groups, OPTS)], ["page", renderDigestPage(groups, OPTS, LINKS)]]) {
+    const m = html.match(/font-size:(\d+)px;[^>]*>Appealed:/);
+    assert(m, `${where}: the appeal line carries its own font size`);
+    assertEquals(m![1], "13", `${where}: 13px`);
+  }
+});

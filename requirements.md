@@ -1089,3 +1089,15 @@ In the classic table reports (and their CSV), a decided appeal reads
 Tests: `src/reporting/domain/business/email-report-engine/test.ts` — "REQ-061
 …" (unit + int). E2e n/a — the table reports are email/CSV only; no page
 renders them.
+
+## REQ-058 AMENDMENT — the appeal line is set smaller
+
+> "can you make the font a bit smaller here" (on "Appealed: 5 (1 pending) ·
+> Overturned: 2 / 4 decided").
+
+The group card's appeal line is 13px (was 15px) in the email and the full
+report, under the 16px Results headline.
+
+Tests: `src/reporting/domain/business/weekly-digest/test.ts` — "REQ-058
+AMENDMENT …" (unit). Int/e2e n/a — a style value; the REQ-058 story still
+shows the line.

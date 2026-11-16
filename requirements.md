@@ -1025,3 +1025,67 @@ Tests: `frontend/tests/lib/queue-archive.test.ts` — "REQ-057 …" (unit);
 `src/manager/domain/data/manager-repository/queue-archive.int.test.ts` —
 "REQ-057 …" (int); `e2e/queue-archive/queue-archive.e2e.test.ts` — "REQ-057 …"
 (e2e).
+
+## REQ-058 — The daily reports' group cards show the appeal numbers
+
+> "I need the daily reports across all departments to have info on appeal
+> numbers" — "Appealed: 40 / Overturned: 3"; "Overturned over the number
+> decided"; pending: "Pending works too and yes".
+
+Every weekly-type digest report (the daily-sent department reports) shows, on
+each group card in the email and on the full report:
+`Appealed: 40 (5 pending) · Overturned: 3 / 35 decided`. Appealed = audits in
+the report with an appeal; pending = still with a judge; decided = the rest;
+overturned = decided appeals that overturned at least one question (a partial
+overturn counts). No pending drops the bracket; no appeals reads `Appealed: 0`.
+
+Tests: `src/reporting/domain/business/weekly-digest/test.ts` — "REQ-058 …"
+(unit); `e2e/appeal-shift/appeal-shift.e2e.test.ts` — "REQ-058 …" (e2e). Int
+n/a — pure aggregation over rows REQ-059's int test proves are populated.
+
+## REQ-059 — Each failed audit on the full report shows its appeal decision
+
+> "for individual audits … overturned appeals show the score change. obviously
+> on overturned appeals, the new score should display under the 'score' column,
+> but stakeholders want to see the shift." — partial: "its overturned with score
+> shift, yes it would count towards it".
+
+The full report's Failed Audits table gets an Appeal Decision column: NOT
+APPEALED, PENDING, DENIED, or OVERTURNED with the score shift (`92 → 96`); the
+Score column shows the current score. A partial overturn still failing lists
+its overturned categories struck through after the ones still failing. Rows get
+the outcome and shift from the appeal record, recovered from the judged finding
+for appeals decided before outcomes were stamped.
+
+Tests: `src/reporting/domain/business/weekly-digest/test.ts` — "REQ-059 …"
+(unit); `src/reporting/domain/business/email-report-engine/test.ts` —
+"REQ-059: queryReportData …" (int); `e2e/appeal-shift/appeal-shift.e2e.test.ts`
+— "REQ-059 …" (e2e).
+
+## REQ-060 — Audits overturned to 100% get their own list on the full report
+
+> "When you click 'see full report', there is an appeal report that shows 100%
+> audits that were appealed. But on the main email, only the failing audits
+> still show." — where: "Each card"; categories struck through: "yes".
+
+An audit an appeal brought to 100% counts as a pass and leaves Failed Audits.
+On the full report, each team member's card lists them under "Overturned
+Appeals (n)" with the score (100%), the overturned categories struck through
+and `OVERTURNED 92 → 100`; the card's summary line adds "· n overturned". The
+email does not itemise them.
+
+Tests: `src/reporting/domain/business/weekly-digest/test.ts` — "REQ-060 …"
+(unit); `src/reporting/domain/business/email-report-engine/test.ts` —
+"REQ-059: queryReportData …" (int, overturned categories);
+`e2e/appeal-shift/appeal-shift.e2e.test.ts` — "REQ-060 …" (e2e).
+
+## REQ-061 — The plain table reports' Appeal column shows the score shift
+
+> "Show shift."
+
+In the classic table reports (and their CSV), a decided appeal reads
+`Overturned 92 → 100` (full or partial) or `Denied`, instead of "Complete".
+
+Tests: `src/reporting/domain/business/email-report-engine/test.ts` — "REQ-061
+…" (unit + int). E2e n/a — the table reports are email/CSV only; no page
+renders them.

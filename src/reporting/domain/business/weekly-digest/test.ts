@@ -387,3 +387,101 @@ Deno.test("renderDigest — an empty report still renders, saying so", () => {
   assert(renderDigestEmail([], OPTS).includes("No audits completed in this window."));
   assert(renderDigestPage([], OPTS, LINKS).includes("No audits completed in this window."));
 });
+
+// ── REQ-058 / REQ-059 / REQ-060 — appeal numbers, decisions and score shifts ──
+
+/** One week of Aubri's audits covering every appeal state. */
+function appealWeek(): SectionResult[] {
+  return [section("GS MB", [
+    row({ voName: "Aubri Long", findingId: "clean", recordId: "100", score: 100 }),
+    row({ voName: "Aubri Long", findingId: "na", recordId: "101", score: 96, appealStatus: "none" }),
+    row({ voName: "Aubri Long", findingId: "pend", recordId: "102", score: 92, appealStatus: "pending" }),
+    row({ voName: "Aubri Long", findingId: "deny", recordId: "526089", score: 96, appealStatus: "complete", appealOutcome: "denied", appealScoreBefore: 96, appealScoreAfter: 96 }),
+    row({ voName: "Aubri Long", findingId: "part", recordId: "104", score: 96, appealStatus: "complete", appealOutcome: "partial", appealScoreBefore: 88, appealScoreAfter: 96, overturnedCategories: ["Age"] }),
+    row({ voName: "Aubri Long", findingId: "full", recordId: "527323", score: 100, appealStatus: "complete", appealOutcome: "granted", appealScoreBefore: 92, appealScoreAfter: 100, overturnedCategories: ["TimeShare Owner", "Age"] }),
+  ])];
+}
+
+const APPEAL_FAILS = new Map([
+  ["na", ["Conf Email"]], ["pend", ["Travel Dates"]], ["deny", ["Conf Email"]], ["part", ["MCC Disclosed"]],
+]);
+
+Deno.test("REQ-058: the group card counts appealed, pending, overturned and decided", () => {
+  const groups = buildDigest(appealWeek(), APPEAL_FAILS);
+  assertEquals(groups[0].appeals, { appealed: 4, pending: 1, decided: 3, overturned: 2 });
+
+  const line = "Appealed: 4 (1 pending) · Overturned: 2 / 3 decided";
+  assert(renderDigestEmail(groups, OPTS).includes(line), "the email's group card carries the appeal numbers");
+  assert(renderDigestPage(groups, OPTS, LINKS).includes(line), "the full report's group card carries them too");
+});
+
+Deno.test("REQ-058: a partial overturn counts as overturned; no pending drops the bracket", () => {
+  const groups = buildDigest([section("GS MB", [
+    row({ findingId: "p", score: 96, appealStatus: "complete", appealOutcome: "partial", appealScoreBefore: 88, appealScoreAfter: 96 }),
+    row({ findingId: "d", score: 92, appealStatus: "complete", appealOutcome: "denied" }),
+  ])], new Map());
+  const html = renderDigestEmail(groups, OPTS);
+  assert(html.includes("Appealed: 2 · Overturned: 1 / 2 decided"), html.match(/Appealed:[^<]*/)?.[0]);
+});
+
+Deno.test("REQ-058: a week with no appeals says Appealed: 0", () => {
+  const groups = buildDigest([section("GS MB", [row({ findingId: "x", score: 96 })])], new Map());
+  assertEquals(groups[0].appeals, { appealed: 0, pending: 0, decided: 0, overturned: 0 });
+  assert(renderDigestEmail(groups, OPTS).includes("Appealed: 0"));
+});
+
+Deno.test("REQ-059: every failed audit on the full report shows its appeal decision", () => {
+  const groups = buildDigest(appealWeek(), APPEAL_FAILS);
+  const m = groups[0].members[0];
+  const byId = new Map(m.failedAudits.map((a) => [a.findingId, a.appeal]));
+  assertEquals(byId.get("na"), { decision: "none" });
+  assertEquals(byId.get("pend"), { decision: "pending" });
+  assertEquals(byId.get("deny"), { decision: "denied" });
+  assertEquals(byId.get("part"), { decision: "overturned", before: 88, after: 96 });
+
+  const page = renderDigestPage(groups, OPTS, LINKS);
+  assert(page.includes(">Appeal Decision<"), "the table has an Appeal Decision column");
+  for (const label of ["NOT APPEALED", "PENDING", "DENIED", "OVERTURNED"]) {
+    assert(page.includes(label), `shows ${label}`);
+  }
+  assert(/OVERTURNED<\/span>[^]*?>88<\/span>[^]*?&rarr;[^]*?>96<\/span>/.test(page), "a partial overturn shows its score shift 88 → 96");
+});
+
+Deno.test("REQ-060: an audit overturned to 100% passes, leaves Failed Audits and lists under Overturned Appeals in its card", () => {
+  const groups = buildDigest(appealWeek(), APPEAL_FAILS);
+  const m = groups[0].members[0];
+  assertEquals(m.failed, 4, "na, pend, deny, part — the 100% overturn is a pass");
+  assertEquals(m.passed, 2);
+  assert(!m.failedAudits.some((a) => a.findingId === "full"), "not a failed audit any more");
+  assertEquals(m.overturnedAudits.map((a) => a.findingId), ["full"]);
+  assertEquals(m.overturnedAudits[0].appeal, { decision: "overturned", before: 92, after: 100 });
+  assertEquals(m.overturnedAudits[0].overturnedCategories, ["TimeShare Owner", "Age"]);
+
+  const page = renderDigestPage(groups, OPTS, LINKS);
+  const card = page.slice(page.indexOf('id="tm-aubri-long"'));
+  assert(card.includes("Overturned Appeals (1)"), "the card has its own overturned list");
+  assert(card.indexOf("Overturned Appeals (1)") > card.indexOf("Failed Audits"), "below the failed audits");
+  assert(card.includes("https://qb.example/527323"), "the overturned audit is itemised");
+  assert(/<s[^>]*>TimeShare Owner<\/s>/.test(card) && /<s[^>]*>Age<\/s>/.test(card), "its overturned categories are struck through");
+  assert(/>92<\/span>[^]*?&rarr;[^]*?>100<\/span>/.test(card), "with the score shift 92 → 100");
+
+  const email = renderDigestEmail(groups, OPTS);
+  assert(!email.includes("Overturned Appeals"), "the email lists only the failing audits");
+  assert(!email.includes("527323"), "the overturned audit is not itemised in the email");
+});
+
+Deno.test("REQ-059: a partial overturn's overturned categories are struck through next to the ones still failing", () => {
+  const page = renderDigestPage(buildDigest(appealWeek(), APPEAL_FAILS), OPTS, LINKS);
+  assert(/MCC Disclosed[^<]*<s[^>]*>Age<\/s>/.test(page), "MCC Disclosed still fails; Age was overturned");
+});
+
+Deno.test("REQ-060: a team member whose only fail was overturned still shows the overturned list", () => {
+  const groups = buildDigest([section("GS MB", [
+    row({ voName: "Bryan Lopez", findingId: "o1", recordId: "555", score: 100, appealStatus: "complete", appealOutcome: "granted", appealScoreBefore: 96, appealScoreAfter: 100, overturnedCategories: ["Travel Dates"] }),
+  ])], new Map());
+  const m = groups[0].members[0];
+  assertEquals(m.failed, 0);
+  const page = renderDigestPage(groups, OPTS, LINKS);
+  assert(page.includes("Overturned Appeals (1)"));
+  assert(page.includes("1 overturned"), "the collapsed summary line says so");
+});

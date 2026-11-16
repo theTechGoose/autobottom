@@ -1113,3 +1113,18 @@ fixed`), so every column starts at the same x in both.
 Tests: `src/reporting/domain/business/weekly-digest/test.ts` — "REQ-060
 AMENDMENT …" (unit); `e2e/appeal-shift/appeal-shift.e2e.test.ts` — "REQ-060
 AMENDMENT …" (e2e). Int n/a — layout only.
+
+## REQ-058 AMENDMENT 2 — the appeal numbers never run into "% Fail"
+
+> "on the full report card, why the fuck is the text pressed against the other
+> text here?" (the full report seen inside the mockup email: "5% FailAppealed: 6
+> …").
+
+The full report's Results/appeal row was a flex row spaced by `gap` /
+`justify-content`, which the mail client didn't apply. It is now the same
+two-cell table the email uses: Results in its own cell with 16px to its right,
+the appeal numbers right-aligned — spaced in any browser or mail client.
+
+Tests: `src/reporting/domain/business/weekly-digest/test.ts` — "REQ-058
+AMENDMENT 2 …" (unit); `e2e/appeal-shift/appeal-shift.e2e.test.ts` — "REQ-058
+AMENDMENT 2 …" (e2e, measured at 1100px and 640px). Int n/a — layout only.

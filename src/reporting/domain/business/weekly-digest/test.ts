@@ -502,3 +502,11 @@ Deno.test("REQ-060 AMENDMENT: Failed Audits and Overturned Appeals share one fix
   assertEquals(tables.length, 2, "both tables use a fixed layout with explicit columns");
   assertEquals(tables[0], tables[1], "the same column widths");
 });
+
+Deno.test("REQ-058 AMENDMENT 2: the full report's Results/appeal line is an email-safe table with a gap, not a flex row", () => {
+  const page = renderDigestPage(buildDigest(appealWeek(), APPEAL_FAILS), OPTS, LINKS);
+  const summary = page.slice(page.indexOf("Results:") - 600, page.indexOf("Appealed:") + 80);
+  assert(!summary.includes("display:flex"), "no flexbox — mail clients drop its spacing and the two run together");
+  assert(/<td[^>]*padding:0 16px 0 0;[^>]*>Results:/.test(summary), "Results sits in its own cell with 16px of space to its right");
+  assert(/<td[^>]*align="right"[^>]*>Appealed:/.test(summary), "the appeal numbers sit in a right-aligned cell");
+});

@@ -153,3 +153,24 @@ Deno.test("REQ-060 AMENDMENT: in a card, the Failed Audits and Overturned Appeal
       expect(a && b && Math.abs(a.x - b.x) < 1, `${col} starts at the same x in both tables (${a?.x} vs ${b?.x})`);
     }
   }));
+
+Deno.test("REQ-058 AMENDMENT 2: on the full report the appeal numbers keep clear space from '% Fail', wide or narrow", (t) =>
+  story(t, async ({ page, expect }) => {
+    const { config, from } = await seedWeek();
+    await prepareReport(ORG, config);
+    for (const width of [1100, 640]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/r/${await weeklyReportSlug(ORG as unknown as string, config.id, from)}`);
+      // deno-lint-ignore no-explicit-any
+      const gap = await page.evaluate((): any => {
+        const doc = (globalThis as any).document;
+        const fail = [...doc.querySelectorAll("span")].find((s: any) => /% Fail$/.test(s.textContent ?? ""));
+        const cell = [...doc.querySelectorAll("td")].find((c: any) => (c.textContent ?? "").startsWith("Appealed:"));
+        const range = doc.createRange();
+        range.selectNodeContents(cell);
+        const a = fail.getBoundingClientRect(), b = range.getClientRects()[0];
+        return { gap: b.left - a.right, sameLine: Math.abs(b.top - a.top) < 20 };
+      });
+      expect(!gap.sameLine || gap.gap >= 16, `${width}px: ${gap.gap.toFixed(1)}px between '% Fail' and 'Appealed:'`);
+    }
+  }));

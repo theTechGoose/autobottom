@@ -510,3 +510,15 @@ Deno.test("REQ-058 AMENDMENT 2: the full report's Results/appeal line is an emai
   assert(/<td[^>]*padding:0 16px 0 0;[^>]*>Results:/.test(summary), "Results sits in its own cell with 16px of space to its right");
   assert(/<td[^>]*align="right"[^>]*>Appealed:/.test(summary), "the appeal numbers sit in a right-aligned cell");
 });
+
+Deno.test("REQ-060 AMENDMENT 2: every card's summary puts name, score and failed count in fixed-width slots so they line up down the page", () => {
+  const page = renderDigestPage(buildDigest([section("GS MB", [
+    row({ voName: "Aubri Long", findingId: "a", score: 96 }),
+    row({ voName: "Bryan Lopez", findingId: "b", score: 92 }),
+  ])], new Map([["a", ["Age"]], ["b", ["Age"]]])), OPTS, LINKS);
+  const slots = [...page.matchAll(/<summary[^>]*>([^]*?)<\/summary>/g)].map((m) =>
+    [...m[1].matchAll(/<span style="display:inline-block;width:(\d+)px;/g)].map((w) => w[1]).join(","));
+  assertEquals(slots.length, 2);
+  assertEquals(slots[0], slots[1], "the same slot widths on every card");
+  assertEquals(slots[0].split(",").length, 3, "name, score, failed count");
+});

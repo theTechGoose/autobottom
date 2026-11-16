@@ -1128,3 +1128,17 @@ the appeal numbers right-aligned — spaced in any browser or mail client.
 Tests: `src/reporting/domain/business/weekly-digest/test.ts` — "REQ-058
 AMENDMENT 2 …" (unit); `e2e/appeal-shift/appeal-shift.e2e.test.ts` — "REQ-058
 AMENDMENT 2 …" (e2e, measured at 1100px and 640px). Int n/a — layout only.
+
+## REQ-060 AMENDMENT 2 — the collapsed cards' summaries line up
+
+> "please line these up man" (Aubri Long / Bryan Lopez summary lines: the
+> score and "· n failed" start at different places).
+
+Every card's summary line puts the name (200px), the score (120px) and the
+failed count (100px) in fixed-width slots; "· n overturned" and "· n genie
+invalid" follow. The score and counts start at the same x on every card,
+whatever the name's length.
+
+Tests: `src/reporting/domain/business/weekly-digest/test.ts` — "REQ-060
+AMENDMENT 2 …" (unit); `e2e/appeal-shift/appeal-shift.e2e.test.ts` — "REQ-060
+AMENDMENT 2 …" (e2e). Int n/a — layout only.

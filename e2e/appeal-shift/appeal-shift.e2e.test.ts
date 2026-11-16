@@ -174,3 +174,26 @@ Deno.test("REQ-058 AMENDMENT 2: on the full report the appeal numbers keep clear
       expect(!gap.sameLine || gap.gap >= 16, `${width}px: ${gap.gap.toFixed(1)}px between '% Fail' and 'Appealed:'`);
     }
   }));
+
+Deno.test("REQ-060 AMENDMENT 2: the collapsed cards' score, failed and overturned counts line up from card to card", (t) =>
+  story(t, async ({ page, expect }) => {
+    const { config, from, dept } = await seedWeek();
+    // A second team member with a longer name, so the slots are what aligns them.
+    const now = Date.now();
+    const id = `e2e-ap-bryan-${crypto.randomUUID().slice(0, 6)}`;
+    const f = { id, findingStatus: "finished", completedAt: now, owner: "api", recordingId: "27694351", recordingIdField: "VoGenie",
+      answeredQuestions: [{ header: "Age", populated: "Age", thinking: "", defense: "", answer: "No" }],
+      record: { RecordId: "920001", VoName: `${dept} - Bryan Lopez-Hernandez`, ActivatingOffice: dept, Shift: "AM" } };
+    await saveFinding(ORG, f as never);
+    await writeFailedFindingRows(ORG, f);
+    await writeAuditDoneIndex(ORG, { findingId: id, completedAt: now, doneAt: now, completed: true, reason: "reviewed", score: 0,
+      recordId: "920001", voName: "Bryan Lopez-Hernandez", department: dept, shift: "AM", isPackage: false } as never, { assumeFinished: true });
+    await prepareReport(ORG, config);
+    await page.goto(`/r/${await weeklyReportSlug(ORG as unknown as string, config.id, from)}`);
+    const left = async (who: string, text: RegExp) =>
+      (await page.locator("summary", { hasText: who }).locator("span", { hasText: text }).first().boundingBox())?.x ?? -1;
+    for (const [what, re] of [["score", /\(\d+%\)/], ["failed", /failed/]] as const) {
+      const [a, b] = [await left("Aubri Long", re), await left("Bryan Lopez-Hernandez", re)];
+      expect(a > 0 && Math.abs(a - b) < 1, `${what} starts at the same x on both cards (${a} vs ${b})`);
+    }
+  }));

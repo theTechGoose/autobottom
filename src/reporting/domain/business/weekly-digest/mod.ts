@@ -672,15 +672,19 @@ function pageFailedAudits(member: DigestMember, links: PageLinks): string {
   return `<p style="margin:0 0 6px 0;font-size:13px;font-weight:600;color:${D.bright};">${heading}</p>${auditTable(header + rows)}`;
 }
 
+/** Fixed-width slots on every card's summary line, so the score and the
+ *  counts start at the same place down the page whatever the name's length. */
+const SLOT = { name: 200, score: 120, failed: 100 };
+
 function pageMemberCard(member: DigestMember, links: PageLinks): string {
   const healthy = member.passPct >= HEALTHY_PASS_PCT;
   const accent = healthy ? D.blue : D.red;
   const bg = healthy ? D.passBg : D.failBg;
   const genie = member.genieInvalid > 0
-    ? `<span style="color:${D.amber};font-weight:400;">&nbsp;&nbsp;&middot;&nbsp;&nbsp;${member.genieInvalid} genie invalid</span>`
+    ? `<span style="display:inline-block;vertical-align:top;margin-right:14px;color:${D.amber};font-weight:400;">&middot;&nbsp;&nbsp;${member.genieInvalid} genie invalid</span>`
     : "";
   const overturned = member.overturnedAudits.length > 0
-    ? `<span style="color:${D.green};font-weight:400;">&nbsp;&nbsp;&middot;&nbsp;&nbsp;${member.overturnedAudits.length} overturned</span>`
+    ? `<span style="display:inline-block;vertical-align:top;margin-right:14px;color:${D.green};font-weight:400;">&middot;&nbsp;&nbsp;${member.overturnedAudits.length} overturned</span>`
     : "";
   const failedDetail = member.failed === 0
     ? `<p style="margin:0 0 14px 0;font-size:13px;color:${D.muted};font-style:italic;">No failed categories &mdash; a clean week.</p>`
@@ -691,9 +695,7 @@ function pageMemberCard(member: DigestMember, links: PageLinks): string {
 
   return `<details id="tm-${slugify(member.name)}" style="margin:0 0 8px 0;background:${bg};border:1px solid ${D.border};border-left:3px solid ${accent};border-radius:8px;">
   <summary style="padding:12px 16px;cursor:pointer;font-size:14px;color:${D.bright};">
-    <span style="font-weight:700;">${esc(member.name)}</span>
-    <span style="color:${accent};font-weight:700;">&nbsp;&nbsp;${member.passed}/${member.total} (${member.passPct}%)</span>
-    <span style="color:${D.muted};font-weight:400;">&nbsp;&nbsp;&middot;&nbsp;&nbsp;${member.failed} failed</span>${overturned}${genie}
+    <span style="display:inline-block;width:${SLOT.name}px;vertical-align:top;font-weight:700;">${esc(member.name)}</span><span style="display:inline-block;width:${SLOT.score}px;vertical-align:top;color:${accent};font-weight:700;">${member.passed}/${member.total} (${member.passPct}%)</span><span style="display:inline-block;width:${SLOT.failed}px;vertical-align:top;color:${D.muted};font-weight:400;">&middot;&nbsp;&nbsp;${member.failed} failed</span>${overturned}${genie}
   </summary>
   <div style="padding:4px 16px 16px 16px;">
     ${detail}

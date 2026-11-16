@@ -1142,3 +1142,19 @@ whatever the name's length.
 Tests: `src/reporting/domain/business/weekly-digest/test.ts` — "REQ-060
 AMENDMENT 2 …" (unit); `e2e/appeal-shift/appeal-shift.e2e.test.ts` — "REQ-060
 AMENDMENT 2 …" (e2e). Int n/a — layout only.
+
+## REQ-040 REVISION — a window the VO picks has no Monday cut-off
+
+> "On monday, the default is m-sunday from the previous week as well. they can
+> still change this of course." (REQ-040)
+
+The Monday cut-off (last week only, ending Sunday 23:59 ET) belongs to the
+DEFAULT window. A window the VO picks with no end date — "All time" is
+`since=0` — runs to now; before, on a Monday it still ended Sunday night and hid
+every audit that landed that day. Found because the REQ-055 and REQ-057 stories
+failed every Monday on develop; REQ-055's story now opens the VO dashboard on
+"All time", since the window isn't what it tests.
+
+Tests: `frontend/tests/routes/vo-dashboard.test.tsx` — "REQ-040: a window the
+VO chose …" (unit); `e2e/queue-archive/queue-archive.e2e.test.ts` — "REQ-057 …"
+(e2e, `/vo?since=0` on a Monday). Int n/a — query-string parsing only.

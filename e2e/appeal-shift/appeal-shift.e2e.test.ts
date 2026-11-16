@@ -10,6 +10,7 @@ import { story } from "#shots";
 import { saveFinding } from "@audit/domain/data/audit-repository/mod.ts";
 import { writeAuditDoneIndex } from "@audit/domain/data/stats-repository/mod.ts";
 import { saveAppeal } from "@judge/domain/data/judge-repository/mod.ts";
+import { writeFailedFindingRows } from "@audit/domain/data/failed-finding-repository/mod.ts";
 import { saveEmailReportConfig } from "@reporting/domain/data/email-repository/mod.ts";
 import { prepareReport, weeklyReportSlug } from "@reporting/domain/business/email-report-engine/mod.ts";
 import { createUser } from "@core/business/auth/mod.ts";
@@ -29,12 +30,15 @@ async function seedWeek() {
     appeal?: Parameters<typeof saveAppeal>[1] extends infer A ? Omit<A & object, "findingId" | "appealedAt"> : never,
   ) => {
     const id = `e2e-ap-${key}-${tag}`;
-    await saveFinding(ORG, {
+    const finding = {
       id, findingStatus: "finished", completedAt: now, owner: "api",
       answeredQuestions: questions.map((q) => ({ populated: q.header, thinking: "", defense: "", ...q })),
       record: { RecordId: recordId, VoName: `${dept} - Aubri Long`, ActivatingOffice: dept, Shift: "AM" },
       recordingId: "27694351", recordingIdField: "VoGenie",
-    } as never);
+    };
+    await saveFinding(ORG, finding as never);
+    // The failed-question index the report reads its categories from.
+    await writeFailedFindingRows(ORG, finding);
     if (appeal) await saveAppeal(ORG, { findingId: id, appealedAt: now, ...appeal } as never);
     await writeAuditDoneIndex(ORG, {
       findingId: id, completedAt: now, doneAt: now, completed: true, reason: "reviewed", score,
@@ -100,9 +104,11 @@ Deno.test("REQ-059: on the full report every failed audit shows its appeal decis
     const { config, from } = await seedWeek();
     await prepareReport(ORG, config);
     await page.goto(`/r/${await weeklyReportSlug(ORG as unknown as string, config.id, from)}`);
-    await page.locator("summary", { hasText: "Aubri Long" }).click();
+    const card = page.locator("details", { hasText: "Aubri Long" });
+    await card.locator("summary").click();
 
-    const failed = page.locator("table", { has: page.locator("th", { hasText: "Appeal Decision" }) }).first();
+    // Inside the card, the first table with the column is Failed Audits.
+    const failed = card.locator("table", { has: page.locator("th", { hasText: "Appeal Decision" }) }).first();
     await failed.waitFor();
     const rowFor = (rid: string) => failed.locator("tr", { hasText: rid });
     expect.eq((await rowFor("910002").innerText()).includes("NOT APPEALED"), true, "unappealed fail → NOT APPEALED");

@@ -639,6 +639,11 @@ export async function undoDecision(
   await deleteStored("judge-decided", orgId, ...latest.key);
   await setStored("judge-active", orgId, [judge, findingId, questionIndex], { ...item, claimedAt: Date.now() });
   await setStored("judge-audit-pending", orgId, [findingId], counterVal + 1);
+  // The appeal is open again, so it cannot also be waiting for the team: a
+  // hold from the decision just taken back would otherwise outlive it and sit
+  // in Overturn Review with nothing to decide (REQ-062).
+  const { releaseOverturnHold } = await import("@judge/domain/business/overturn-review/mod.ts");
+  await releaseOverturnHold(orgId, findingId);
 
   return claimNextItem(orgId, judge);
 }

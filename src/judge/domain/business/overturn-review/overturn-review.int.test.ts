@@ -1,12 +1,12 @@
 /** Overturn Review (REQ-047..051): an appeal the judge finished with any
  *  overturn waits for the team; the team confirms or reverses (a reversal needs
  *  a note); the last call closes the appeal and sends the one email. */
-import { assert, assertEquals, assertRejects } from "#assert";
+import { assert, assertEquals, assertFalse, assertRejects } from "#assert";
 import {
   decideOverturnReview, getOverturnReviewItem, isOverturnReviewEnabled, listOverturnReviewRows,
   OverturnReviewError, setOverturnReviewEnabled,
 } from "./mod.ts";
-import { getAppeal, recordJudgeDecision, saveAppeal } from "@judge/domain/data/judge-repository/mod.ts";
+import { getAppeal, recordJudgeDecision, saveAppeal, undoDecision } from "@judge/domain/data/judge-repository/mod.ts";
 import { backfillStuckAppeals } from "@judge/domain/business/appeal-close-backfill/mod.ts";
 import { getStored, setStored } from "@core/data/firestore/mod.ts";
 import { getFinding, saveFinding } from "@audit/domain/data/audit-repository/mod.ts";
@@ -241,4 +241,71 @@ Deno.test({ name: "REQ-051: switching the queue off leaves already-held appeals 
 
   assertEquals((await listOverturnReviewRows(org)).map((r) => r.findingId), ["kept"]);
   assertEquals((await getAppeal(org, "kept"))?.status, "pending");
+}});
+
+// ── REQ-062: a hold never outlives its overturn ─────────────────────────────
+
+Deno.test({ name: "REQ-062: going Back on a held overturn releases the hold; upholding then closes it, not held", ...kvOpts, fn: async () => {
+  const org = newOrg();
+  await seedAppeal(org, "back");
+  const emails = captureEmails();
+  await judge(org, "back", ["uphold", "uphold", "overturn"]);
+  assert(await getStored("overturn-review", org, "back"), "held after the overturn");
+
+  await undoDecision(org, JUDGE);
+  assertEquals(await getStored("overturn-review", org, "back"), null, "Back takes it out of Overturn Review");
+  const reopened = await getAppeal(org, "back");
+  assertEquals(reopened?.status, "pending", "pending again until the judge decides");
+  assertFalse(reopened?.overturnReviewHeldAt, "the appeal no longer says it is held");
+  assertEquals(await listOverturnReviewRows(org), []);
+
+  await recordJudgeDecision(org, "back", 2, "uphold", JUDGE, "It was a No");
+  await waitFor(async () => (await getAppeal(org, "back"))?.status === "complete");
+  assertEquals(await getStored("overturn-review", org, "back"), null, "the uphold closes it — not held again");
+  assertEquals(await listOverturnReviewRows(org), []);
+  await waitFor(() => Promise.resolve(emails.some((e) => e.findingId === "back")));
+}});
+
+Deno.test({ name: "REQ-062: going Back and overturning again holds it afresh", ...kvOpts, fn: async () => {
+  const org = newOrg();
+  await seedAppeal(org, "again");
+  await judge(org, "again", ["uphold", "uphold", "overturn"]);
+  await undoDecision(org, JUDGE);
+  await recordJudgeDecision(org, "again", 2, "overturn", JUDGE, "error");
+  await waitFor(async () => (await getStored("overturn-review", org, "again")) !== null);
+  assertEquals((await listOverturnReviewRows(org)).map((r) => r.findingId), ["again"]);
+  assert((await getAppeal(org, "again"))?.overturnReviewHeldAt, "held again");
+}});
+
+/** The prod leftover: a closed, all-uphold appeal still carrying a held row. */
+async function seedLeftover(org: OrgId, fid: string): Promise<void> {
+  await seedAppeal(org, fid);
+  await judge(org, fid, ["uphold", "uphold", "uphold"]);
+  await setStored("overturn-review", org, [fid], { findingId: fid, judge: JUDGE, heldAt: Date.now() - 1000, verdicts: {} });
+  const a = await getAppeal(org, fid);
+  await saveAppeal(org, { ...a!, overturnReviewHeldAt: Date.now() - 1000 });
+}
+
+Deno.test({ name: "REQ-062: a leftover held row with no overturn is not listed and is removed", ...kvOpts, fn: async () => {
+  const org = newOrg();
+  await seedLeftover(org, "stale");
+  await seedAppeal(org, "real");
+  await judge(org, "real", ["overturn", "uphold", "uphold"]);
+
+  assertEquals((await listOverturnReviewRows(org)).map((r) => r.findingId), ["real"], "only the appeal with an overturn");
+  const { item, remaining } = await getOverturnReviewItem(org, "stale");
+  assertEquals([item?.findingId, remaining], ["real", 1], "the leftover cannot be opened or counted");
+  assertEquals(await getStored("overturn-review", org, "stale"), null, "the leftover row is gone");
+  assertFalse((await getAppeal(org, "stale"))?.overturnReviewHeldAt, "and the appeal no longer says it is held");
+  assertEquals((await getAppeal(org, "stale"))?.status, "complete", "the closed appeal stays closed");
+}});
+
+Deno.test({ name: "REQ-062: an appeal that closes with no overturn removes a leftover hold", ...kvOpts, fn: async () => {
+  const org = newOrg();
+  await seedAppeal(org, "close");
+  await setStored("overturn-review", org, ["close"], { findingId: "close", judge: JUDGE, heldAt: Date.now() - 1000, verdicts: {} });
+  await judge(org, "close", ["uphold", "uphold", "uphold"]);
+  await waitFor(async () => (await getAppeal(org, "close"))?.status === "complete");
+  await waitFor(async () => (await getStored("overturn-review", org, "close")) === null);
+  assertFalse((await getAppeal(org, "close"))?.overturnReviewHeldAt);
 }});

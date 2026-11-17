@@ -1158,3 +1158,23 @@ failed every Monday on develop; REQ-055's story now opens the VO dashboard on
 Tests: `frontend/tests/routes/vo-dashboard.test.tsx` — "REQ-040: a window the
 VO chose …" (unit); `e2e/queue-archive/queue-archive.e2e.test.ts` — "REQ-057 …"
 (e2e, `/vo?since=0` on a Monday). Int n/a — query-string parsing only.
+## REQ-062 — Going Back on a held appeal takes it out of Overturn Review
+
+> "Why would an overview item exist in this queue that I can't even get past?
+> We can't decide because the judge already decided" … "fix it now"
+
+Prod `BFMtkgGdz22suzZbpgZDi`: the judge overturned the last question (the appeal
+was held), pressed Back, decided it again as uphold, and the appeal closed as
+upheld — but its Overturn Review row stayed, showing "Upheld by the judge —
+nothing to decide here" with no way past it. Now: the judge's Back on a
+question of a held appeal releases the hold (the row goes, the appeal loses
+`overturnReviewHeldAt`, it is pending again until the judge decides again, which
+holds or closes it afresh). An appeal that closes without any overturn removes
+any leftover hold. The Overturn Review queue never lists an appeal with no
+overturned question — it drops such a leftover row on sight — so the queue can
+never show an item nobody can decide.
+
+Tests: `src/judge/domain/business/overturn-review/overturn-review.int.test.ts` —
+"REQ-062: …" (int); `e2e/overturn-review/overturn-review.e2e.test.ts` —
+"REQ-062: …" (e2e). Unit n/a — the behavior is storage and queue state, no pure
+logic.

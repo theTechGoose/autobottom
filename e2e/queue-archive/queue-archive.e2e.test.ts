@@ -83,7 +83,8 @@ Deno.test("REQ-057: audits that landed before Monday Nov 9 come off the manager 
 
       await page.goto("/api/logout");
       await signIn(page, vo, "/vo");
-      await page.goto("/vo?since=0");
+      // All time through now: on a Monday the default `until` is last Sunday (REQ-040).
+      await page.goto(`/vo?since=0&until=${Date.now()}`);
       expect.eq(await rowCount(page, "#vo-queue-table", beforeMonday), 0, "after: the Nov 8 audit is off the VO dashboard");
       expect.eq(await rowCount(page, "#vo-queue-table", atMonday), 1, "after: the Nov 9 00:00 audit stays on the VO dashboard");
       expect.eq(await rowCount(page, "#vo-queue-table", recent), 1, "after: the recent audit stays on the VO dashboard");

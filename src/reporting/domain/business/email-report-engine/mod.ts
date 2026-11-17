@@ -14,7 +14,9 @@ import type {
   CriteriaRule,
   ReportColumnKey,
   AppealRecord,
+  AppealOutcome,
 } from "@core/dto/types.ts";
+import { appealOutcomeFromFinding } from "@judge/domain/business/appeal-tracking/mod.ts";
 import { isPlaceholderVoName } from "@core/business/record-meta/mod.ts";
 import { getAppeal, listOpenAppealFindingIds } from "@judge/domain/data/judge-repository/mod.ts";
 import { sendEmail } from "@reporting/domain/data/postmark/mod.ts";
@@ -116,6 +118,14 @@ export interface ReportRow {
    *  CSV render `columns`, so carrying these costs nothing there. */
   shift?: string;
   invalidGenie?: boolean;
+  /** Which way a decided appeal went, and the score it moved from and to
+   *  (REQ-059/061). Set only when appealStatus is "complete". */
+  appealOutcome?: AppealOutcome;
+  appealScoreBefore?: number;
+  appealScoreAfter?: number;
+  /** Short labels of the questions the judge overturned — the categories an
+   *  overturned audit no longer fails, shown struck through (REQ-060). */
+  overturnedCategories?: string[];
 }
 
 export interface SectionResult {
@@ -339,7 +349,7 @@ export async function queryReportData(
   // A weekly report renders the digest, not the columns the config happens to
   // list, so extract everything the digest needs even when a section omits it.
   // `columns` (what tables and the CSV render) is untouched.
-  const DIGEST_FIELDS: ReportColumnKey[] = ["voName", "score", "recordId", "findingId", "finalizedAt"];
+  const DIGEST_FIELDS: ReportColumnKey[] = ["voName", "score", "recordId", "findingId", "finalizedAt", "appealStatus"];
   const extractColumns: ReportColumnKey[][] = sections.map((s) =>
     config.weeklyType
       ? [...new Set([...(s.columns as ReportColumnKey[]), ...DIGEST_FIELDS])]
@@ -535,6 +545,8 @@ export async function queryReportData(
     }
   }
 
+  await attachAppealOutcomes(orgId, results as SectionResult[]);
+
   // Weekly reports list audits worst-first (0% → 100%) so failures surface at
   // the top of each section — and so the email's row-trim keeps the worst ones.
   // Runs last, after MCC write-backs resolve their captured row indices. Other
@@ -544,6 +556,64 @@ export async function queryReportData(
   }
 
   return results;
+}
+
+/** Decided appeals per report, bounded the same way the open-appeals lookup
+ *  is: a week's decided appeals for one report run to dozens, so a cap this
+ *  size only ever bites on a runaway window — and then under-reports loudly. */
+const MAX_APPEAL_OUTCOME_LOOKUPS = 500;
+
+/** Which way each decided appeal went (REQ-059/060/061). The index only knows
+ *  "complete", so every row with a decided appeal reads its appeal record for
+ *  the outcome and score shift, and — for an overturn, or an appeal decided
+ *  before outcomes were stamped — the judged finding, for the overturned
+ *  questions. Mutates the rows in place. */
+async function attachAppealOutcomes(orgId: OrgId, sections: SectionResult[]): Promise<void> {
+  const rowsById = new Map<string, ReportRow[]>();
+  for (const s of sections) {
+    for (const r of s.rows) {
+      if (r.appealStatus !== "complete" || !r.findingId) continue;
+      (rowsById.get(r.findingId) ?? rowsById.set(r.findingId, []).get(r.findingId)!).push(r);
+    }
+  }
+  const ids = [...rowsById.keys()];
+  if (ids.length === 0) return;
+  if (ids.length > MAX_APPEAL_OUTCOME_LOOKUPS) {
+    console.warn(`[EMAIL-REPORT] appeal outcomes capped at ${MAX_APPEAL_OUTCOME_LOOKUPS} of ${ids.length} — the rest show as decided`);
+  }
+  const BATCH = 20;
+  const capped = ids.slice(0, MAX_APPEAL_OUTCOME_LOOKUPS);
+  for (let i = 0; i < capped.length; i += BATCH) {
+    await Promise.all(capped.slice(i, i + BATCH).map(async (id) => {
+      try {
+        const appeal = await getAppeal(orgId, id);
+        if (!appeal) return;
+        let outcome = appeal.outcome;
+        let before = appeal.scoreBefore;
+        let after = appeal.scoreAfter;
+        let overturned: string[] = [];
+        if (!outcome || outcome === "unknown" || outcome === "granted" || outcome === "partial") {
+          const finding = await getFinding(orgId, id) as Record<string, any> | null;
+          const qs: Array<Record<string, any>> = finding?.answeredQuestions ?? [];
+          overturned = [...new Set(qs.filter((q) => q.judgeAction === "overturn").map((q) => shortQuestionLabel(String(q.header ?? ""))))];
+          if (!outcome || outcome === "unknown") {
+            const recovered = appealOutcomeFromFinding(finding as any);
+            outcome = recovered.outcome;
+            before = recovered.scoreBefore;
+            after = recovered.scoreAfter;
+          }
+        }
+        for (const r of rowsById.get(id)!) {
+          r.appealOutcome = outcome;
+          if (before != null) r.appealScoreBefore = before;
+          if (after != null) r.appealScoreAfter = after;
+          if (overturned.length > 0) r.overturnedCategories = overturned;
+        }
+      } catch (err) {
+        console.warn(`[EMAIL-REPORT] appeal outcome for ${id} unavailable:`, err);
+      }
+    }));
+  }
 }
 
 /** Rows for an "open-appeals" section: every finding still sitting in the judge
@@ -788,6 +858,9 @@ function extractRow(
         break;
       case "appealStatus":
         row.appealStatus = appealStatus;
+        // The appeal detail is looked up by finding id after the rows are
+        // built (attachAppealOutcomes), whether or not the id is a column.
+        row.findingId = finding.id ?? row.findingId;
         break;
       case "finalizedAt":
         row.finalizedAt = stat.ts ?? undefined;
@@ -815,7 +888,7 @@ function cellPlainValue(col: ReportColumnKey, row: ReportRow): string {
     case "voName":                return row.voName ?? "";
     case "department":            return row.department ?? "";
     case "score":                 return row.score != null ? String(row.score) : "";
-    case "appealStatus":          return row.appealStatus ? APPEAL_LABELS[row.appealStatus] : "";
+    case "appealStatus":          return appealCellText(row, "→");
     case "finalizedAt":           return row.finalizedAt ? formatEst(row.finalizedAt) : "";
     case "markedForReview":       return row.markedForReview ? "In Review" : "Complete";
     case "mostRecentActiveMccId": return row.mostRecentActiveMccId ?? "";
@@ -1183,6 +1256,21 @@ const APPEAL_LABELS: Record<AppealStatus, string> = {
   complete: "Complete",
 };
 
+/** The Appeal column's words: a decided appeal says which way it went, and an
+ *  overturn carries its score shift — "Overturned 92 → 100" (REQ-061). */
+function appealCellText(row: ReportRow, arrow: string): string {
+  if (!row.appealStatus) return "";
+  if (row.appealStatus !== "complete") return APPEAL_LABELS[row.appealStatus];
+  if (row.appealOutcome === "denied") return "Denied";
+  if (row.appealOutcome === "granted" || row.appealOutcome === "partial") {
+    const shift = row.appealScoreBefore != null && row.appealScoreAfter != null
+      ? ` ${row.appealScoreBefore} ${arrow} ${row.appealScoreAfter}`
+      : "";
+    return `Overturned${shift}`;
+  }
+  return APPEAL_LABELS.complete;
+}
+
 const APPEAL_COLORS: Record<AppealStatus, string> = {
   none:     C.textMuted,
   pending:  C.yellow,
@@ -1224,8 +1312,9 @@ function renderCell(col: ReportColumnKey, row: ReportRow): string {
     }
     case "appealStatus": {
       if (!row.appealStatus) return `<span style="color:${C.textDim};">&mdash;</span>`;
-      const color = APPEAL_COLORS[row.appealStatus];
-      return `<span style="color:${color};font-weight:500;">${APPEAL_LABELS[row.appealStatus]}</span>`;
+      const overturned = row.appealOutcome === "granted" || row.appealOutcome === "partial";
+      const color = row.appealOutcome === "denied" ? C.red : overturned ? C.green : APPEAL_COLORS[row.appealStatus];
+      return `<span style="color:${color};font-weight:500;">${appealCellText(row, "&rarr;")}</span>`;
     }
     case "finalizedAt":
       return row.finalizedAt

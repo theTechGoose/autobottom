@@ -1026,6 +1026,138 @@ Tests: `frontend/tests/lib/queue-archive.test.ts` — "REQ-057 …" (unit);
 "REQ-057 …" (int); `e2e/queue-archive/queue-archive.e2e.test.ts` — "REQ-057 …"
 (e2e).
 
+## REQ-058 — The daily reports' group cards show the appeal numbers
+
+> "I need the daily reports across all departments to have info on appeal
+> numbers" — "Appealed: 40 / Overturned: 3"; "Overturned over the number
+> decided"; pending: "Pending works too and yes".
+
+Every weekly-type digest report (the daily-sent department reports) shows, on
+each group card in the email and on the full report:
+`Appealed: 40 (5 pending) · Overturned: 3 / 35 decided`. Appealed = audits in
+the report with an appeal; pending = still with a judge; decided = the rest;
+overturned = decided appeals that overturned at least one question (a partial
+overturn counts). No pending drops the bracket; no appeals reads `Appealed: 0`.
+
+Tests: `src/reporting/domain/business/weekly-digest/test.ts` — "REQ-058 …"
+(unit); `e2e/appeal-shift/appeal-shift.e2e.test.ts` — "REQ-058 …" (e2e). Int
+n/a — pure aggregation over rows REQ-059's int test proves are populated.
+
+## REQ-059 — Each failed audit on the full report shows its appeal decision
+
+> "for individual audits … overturned appeals show the score change. obviously
+> on overturned appeals, the new score should display under the 'score' column,
+> but stakeholders want to see the shift." — partial: "its overturned with score
+> shift, yes it would count towards it".
+
+The full report's Failed Audits table gets an Appeal Decision column: NOT
+APPEALED, PENDING, DENIED, or OVERTURNED with the score shift (`92 → 96`); the
+Score column shows the current score. A partial overturn still failing lists
+its overturned categories struck through after the ones still failing. Rows get
+the outcome and shift from the appeal record, recovered from the judged finding
+for appeals decided before outcomes were stamped.
+
+Tests: `src/reporting/domain/business/weekly-digest/test.ts` — "REQ-059 …"
+(unit); `src/reporting/domain/business/email-report-engine/test.ts` —
+"REQ-059: queryReportData …" (int); `e2e/appeal-shift/appeal-shift.e2e.test.ts`
+— "REQ-059 …" (e2e).
+
+## REQ-060 — Audits overturned to 100% get their own list on the full report
+
+> "When you click 'see full report', there is an appeal report that shows 100%
+> audits that were appealed. But on the main email, only the failing audits
+> still show." — where: "Each card"; categories struck through: "yes".
+
+An audit an appeal brought to 100% counts as a pass and leaves Failed Audits.
+On the full report, each team member's card lists them under "Overturned
+Appeals (n)" with the score (100%), the overturned categories struck through
+and `OVERTURNED 92 → 100`; the card's summary line adds "· n overturned". The
+email does not itemise them.
+
+Tests: `src/reporting/domain/business/weekly-digest/test.ts` — "REQ-060 …"
+(unit); `src/reporting/domain/business/email-report-engine/test.ts` —
+"REQ-059: queryReportData …" (int, overturned categories);
+`e2e/appeal-shift/appeal-shift.e2e.test.ts` — "REQ-060 …" (e2e).
+
+## REQ-061 — The plain table reports' Appeal column shows the score shift
+
+> "Show shift."
+
+In the classic table reports (and their CSV), a decided appeal reads
+`Overturned 92 → 100` (full or partial) or `Denied`, instead of "Complete".
+
+Tests: `src/reporting/domain/business/email-report-engine/test.ts` — "REQ-061
+…" (unit + int). E2e n/a — the table reports are email/CSV only; no page
+renders them.
+
+## REQ-058 AMENDMENT — the appeal line is set smaller
+
+> "can you make the font a bit smaller here" (on "Appealed: 5 (1 pending) ·
+> Overturned: 2 / 4 decided").
+
+The group card's appeal line is 13px (was 15px) in the email and the full
+report, under the 16px Results headline.
+
+Tests: `src/reporting/domain/business/weekly-digest/test.ts` — "REQ-058
+AMENDMENT …" (unit). Int/e2e n/a — a style value; the REQ-058 story still
+shows the line.
+
+## REQ-060 AMENDMENT — Failed Audits and Overturned Appeals columns line up
+
+> "these columns need to be aligned?" (Audit ID / Score / Categories / Appeal
+> Decision drifting between the two tables in a card).
+
+Both tables in a card use one fixed column layout (same widths, `table-layout:
+fixed`), so every column starts at the same x in both.
+
+Tests: `src/reporting/domain/business/weekly-digest/test.ts` — "REQ-060
+AMENDMENT …" (unit); `e2e/appeal-shift/appeal-shift.e2e.test.ts` — "REQ-060
+AMENDMENT …" (e2e). Int n/a — layout only.
+
+## REQ-058 AMENDMENT 2 — the appeal numbers never run into "% Fail"
+
+> "on the full report card, why the fuck is the text pressed against the other
+> text here?" (the full report seen inside the mockup email: "5% FailAppealed: 6
+> …").
+
+The full report's Results/appeal row was a flex row spaced by `gap` /
+`justify-content`, which the mail client didn't apply. It is now the same
+two-cell table the email uses: Results in its own cell with 16px to its right,
+the appeal numbers right-aligned — spaced in any browser or mail client.
+
+Tests: `src/reporting/domain/business/weekly-digest/test.ts` — "REQ-058
+AMENDMENT 2 …" (unit); `e2e/appeal-shift/appeal-shift.e2e.test.ts` — "REQ-058
+AMENDMENT 2 …" (e2e, measured at 1100px and 640px). Int n/a — layout only.
+
+## REQ-060 AMENDMENT 2 — the collapsed cards' summaries line up
+
+> "please line these up man" (Aubri Long / Bryan Lopez summary lines: the
+> score and "· n failed" start at different places).
+
+Every card's summary line puts the name (200px), the score (120px) and the
+failed count (100px) in fixed-width slots; "· n overturned" and "· n genie
+invalid" follow. The score and counts start at the same x on every card,
+whatever the name's length.
+
+Tests: `src/reporting/domain/business/weekly-digest/test.ts` — "REQ-060
+AMENDMENT 2 …" (unit); `e2e/appeal-shift/appeal-shift.e2e.test.ts` — "REQ-060
+AMENDMENT 2 …" (e2e). Int n/a — layout only.
+
+## REQ-040 REVISION — a window the VO picks has no Monday cut-off
+
+> "On monday, the default is m-sunday from the previous week as well. they can
+> still change this of course." (REQ-040)
+
+The Monday cut-off (last week only, ending Sunday 23:59 ET) belongs to the
+DEFAULT window. A window the VO picks with no end date — "All time" is
+`since=0` — runs to now; before, on a Monday it still ended Sunday night and hid
+every audit that landed that day. Found because the REQ-055 and REQ-057 stories
+failed every Monday on develop; REQ-055's story now opens the VO dashboard on
+"All time", since the window isn't what it tests.
+
+Tests: `frontend/tests/routes/vo-dashboard.test.tsx` — "REQ-040: a window the
+VO chose …" (unit); `e2e/queue-archive/queue-archive.e2e.test.ts` — "REQ-057 …"
+(e2e, `/vo?since=0` on a Monday). Int n/a — query-string parsing only.
 ## REQ-062 — Going Back on a held appeal takes it out of Overturn Review
 
 > "Why would an overview item exist in this queue that I can't even get past?

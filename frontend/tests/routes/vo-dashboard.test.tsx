@@ -105,3 +105,13 @@ Deno.test("REQ-056: VO rows color their failed questions from the department's l
   assert(html.indexOf(">Age<") < html.indexOf(">Taxes<"), html);
   assertContains(html, severityColor(0, 2));
 });
+
+Deno.test("REQ-040: a window the VO chose (since=0, All time) has no Monday cut-off — today's audits stay in it", () => {
+  // Mon Nov 16 2026, 3 PM ET. The DEFAULT Monday window is last week only,
+  // but that default is for an unset window — not for one the VO picked.
+  const mondayAfternoon = Date.UTC(2026, 10, 16, 20, 0, 0);
+  const allTime = readVoFilterParams(new URLSearchParams("since=0"), mondayAfternoon);
+  assert(allTime.until >= mondayAfternoon, `until ${allTime.until} cuts off today`);
+  const unset = readVoFilterParams(new URLSearchParams(""), mondayAfternoon);
+  assert(unset.until < mondayAfternoon, "the default Monday window still ends Sunday night");
+});

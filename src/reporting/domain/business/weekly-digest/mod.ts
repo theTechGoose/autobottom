@@ -69,12 +69,33 @@ export interface LabelCount {
   genie?: boolean;
 }
 
+/** Where an audit's appeal stands, as the full report names it (REQ-059).
+ *  An overturn — full or partial — carries the score it moved from and to. */
+export interface AuditAppeal {
+  decision: "none" | "pending" | "denied" | "overturned" | "decided";
+  before?: number;
+  after?: number;
+}
+
+/** A group's appeal numbers (REQ-058): every audit with an appeal, those still
+ *  waiting on a judge, those decided, and the decided ones that overturned at
+ *  least one question. */
+export interface AppealCounts {
+  appealed: number;
+  pending: number;
+  decided: number;
+  overturned: number;
+}
+
 export interface DigestAudit {
   recordId?: string;
   findingId?: string;
   score?: number;
   /** Short labels for every question this audit failed. */
   categories: string[];
+  appeal?: AuditAppeal;
+  /** Questions the judge overturned — rendered struck through (REQ-060). */
+  overturnedCategories?: string[];
   /** An invalid genie: no questions, no score — but still a real audit with
    *  ids, and the one you most need to go find, because it has to be re-run. */
   genie?: boolean;
@@ -94,6 +115,10 @@ export interface DigestMember {
   failedAudits: DigestAudit[];
   /** Every failed audit, listable or not — the "9 of 10" denominator. */
   failedAuditTotal: number;
+  /** Audits an appeal brought up to a pass — listed on the full report only,
+   *  in this member's card (REQ-060). */
+  overturnedAudits: DigestAudit[];
+  appeals: AppealCounts;
 }
 
 export interface DigestGroup {
@@ -106,6 +131,7 @@ export interface DigestGroup {
   genieInvalid: number;
   categories: LabelCount[];
   members: DigestMember[];
+  appeals: AppealCounts;
 }
 
 export interface DigestOptions {
@@ -162,16 +188,67 @@ function shiftRank(label: string): number {
   return label === NO_SHIFT ? SHIFT_ORDER.length + 1 : SHIFT_ORDER.length;
 }
 
+/** Where a row's appeal stands. "decided" is the honest word for an appeal
+ *  whose direction could not be recovered. */
+function auditAppeal(row: ReportRow): AuditAppeal {
+  if (row.appealStatus === "pending") return { decision: "pending" };
+  if (row.appealStatus !== "complete") return { decision: "none" };
+  if (row.appealOutcome === "denied") return { decision: "denied" };
+  if (row.appealOutcome === "granted" || row.appealOutcome === "partial") {
+    return {
+      decision: "overturned",
+      ...(row.appealScoreBefore != null ? { before: row.appealScoreBefore } : {}),
+      ...(row.appealScoreAfter != null ? { after: row.appealScoreAfter } : {}),
+    };
+  }
+  return { decision: "decided" };
+}
+
+function noAppeals(): AppealCounts {
+  return { appealed: 0, pending: 0, decided: 0, overturned: 0 };
+}
+
+function addAppeals(into: AppealCounts, from: AppealCounts): void {
+  into.appealed += from.appealed;
+  into.pending += from.pending;
+  into.decided += from.decided;
+  into.overturned += from.overturned;
+}
+
+/** "Appealed: 40 (5 pending) · Overturned: 3 / 35 decided" — the overturns
+ *  read against the appeals a judge has actually decided. */
+function appealLine(c: AppealCounts): string {
+  if (c.appealed === 0) return "Appealed: 0";
+  const pending = c.pending > 0 ? ` (${c.pending} pending)` : "";
+  return `Appealed: ${c.appealed}${pending} · Overturned: ${c.overturned} / ${c.decided} decided`;
+}
+
 function buildMember(name: string, rows: ReportRow[], failsByFinding: Map<string, string[]>): DigestMember {
   const counts = new Map<string, number>();
   const failedAudits: DigestAudit[] = [];
+  const overturnedAudits: DigestAudit[] = [];
+  const appeals = noAppeals();
   let failed = 0;
   let genieInvalid = 0;
   let failedAuditTotal = 0;
 
   for (const row of rows) {
     if (row.invalidGenie) genieInvalid++;
-    if (!isFailedRow(row)) continue;
+    const appeal = auditAppeal(row);
+    if (appeal.decision !== "none") appeals.appealed++;
+    if (appeal.decision === "pending") appeals.pending++;
+    if (appeal.decision === "denied" || appeal.decision === "overturned" || appeal.decision === "decided") appeals.decided++;
+    if (appeal.decision === "overturned") appeals.overturned++;
+    const overturnedCategories = row.overturnedCategories?.length ? { overturnedCategories: row.overturnedCategories } : {};
+
+    if (!isFailedRow(row)) {
+      // An appeal brought it to a pass: it counts as passed and leaves the
+      // failed list, but the full report still shows the shift (REQ-060).
+      if (appeal.decision === "overturned") {
+        overturnedAudits.push({ recordId: row.recordId, findingId: row.findingId, score: row.score, categories: [], appeal, ...overturnedCategories });
+      }
+      continue;
+    }
     failed++;
     failedAuditTotal++;
 
@@ -180,14 +257,14 @@ function buildMember(name: string, rows: ReportRow[], failsByFinding: Map<string
     // its ids are the only way to go pull the record and re-run it, and in the
     // "Other" bucket — a blank VO name — they are the ONLY handle on it.
     if (row.invalidGenie) {
-      failedAudits.push({ recordId: row.recordId, findingId: row.findingId, categories: [], genie: true });
+      failedAudits.push({ recordId: row.recordId, findingId: row.findingId, categories: [], genie: true, appeal });
       continue;
     }
 
     const categories = row.findingId ? (failsByFinding.get(row.findingId) ?? []) : [];
     for (const c of categories) counts.set(c, (counts.get(c) ?? 0) + 1);
     if (categories.length > 0) {
-      failedAudits.push({ recordId: row.recordId, findingId: row.findingId, score: row.score, categories });
+      failedAudits.push({ recordId: row.recordId, findingId: row.findingId, score: row.score, categories, appeal, ...overturnedCategories });
     }
   }
 
@@ -206,6 +283,8 @@ function buildMember(name: string, rows: ReportRow[], failsByFinding: Map<string
     categories: rankCategories(counts, genieInvalid),
     failedAudits,
     failedAuditTotal,
+    overturnedAudits,
+    appeals,
   };
 }
 
@@ -222,9 +301,11 @@ function buildGroup(label: string, rows: ReportRow[], failsByFinding: Map<string
     .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
 
   const counts = new Map<string, number>();
+  const appeals = noAppeals();
   let failed = 0;
   let genieInvalid = 0;
   for (const m of members) {
+    addAppeals(appeals, m.appeals);
     failed += m.failed;
     genieInvalid += m.genieInvalid;
     for (const c of m.categories) {
@@ -245,6 +326,7 @@ function buildGroup(label: string, rows: ReportRow[], failsByFinding: Map<string
     genieInvalid,
     categories: rankCategories(counts, genieInvalid),
     members,
+    appeals,
   };
 }
 
@@ -344,6 +426,7 @@ const D = {
   blue: "#0969da",
   red: "#cf222e",
   amber: "#9a6700",
+  green: "#1a7f37",
   passBg: "#f2f7fd",
   failBg: "#fff5f5",
 };
@@ -383,7 +466,10 @@ function emailCountRows(categories: LabelCount[]): string {
 function emailGroupSummary(group: DigestGroup): string {
   return `
     <div style="padding:20px 24px;background:${L.card};border:1px solid ${L.border};border-radius:8px;margin-bottom:16px;">
-      <p style="margin:0 0 14px 0;font-size:16px;font-weight:700;color:${L.text};">Results: <span style="color:${L.green};">${group.passPct}% Pass</span> <span style="color:${L.muted};">/</span> <span style="color:${L.red};">${group.failPct}% Fail</span></p>
+      <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin:0 0 14px 0;"><tr>
+        <td valign="top" style="padding:0 16px 0 0;font-size:16px;font-weight:700;color:${L.text};white-space:nowrap;">Results: <span style="color:${L.green};">${group.passPct}% Pass</span> <span style="color:${L.muted};">/</span> <span style="color:${L.red};">${group.failPct}% Fail</span></td>
+        <td valign="top" align="right" style="padding:3px 0 0 0;font-size:13px;font-weight:600;color:${L.text};">${appealLine(group.appeals)}</td>
+      </tr></table>
       <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;table-layout:fixed;max-width:360px;">
         <tr><td style="padding:3px 0;font-size:13px;color:${L.muted};">Total Audits</td><td width="56" align="right" style="padding:3px 0;font-size:13px;font-weight:600;color:${L.text};">${group.total}</td></tr>
       </table>
@@ -475,7 +561,10 @@ function pageCountRows(categories: LabelCount[], pad: string): string {
 function pageGroupSummary(group: DigestGroup): string {
   return `
     <div style="padding:20px 24px;background:${D.card};border:1px solid ${D.border};border-radius:8px;margin-bottom:16px;">
-      <p style="margin:0 0 14px 0;font-size:16px;font-weight:700;color:${D.bright};">Results: <span style="color:${D.blue};">${group.passPct}% Pass</span> <span style="color:${D.muted};">/</span> <span style="color:${D.red};">${group.failPct}% Fail</span></p>
+      <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin:0 0 14px 0;"><tr>
+        <td valign="top" style="padding:0 16px 0 0;font-size:16px;font-weight:700;color:${D.bright};white-space:nowrap;">Results: <span style="color:${D.blue};">${group.passPct}% Pass</span> <span style="color:${D.muted};">/</span> <span style="color:${D.red};">${group.failPct}% Fail</span></td>
+        <td valign="top" align="right" style="padding:3px 0 0 0;font-size:13px;font-weight:600;color:${D.bright};">${appealLine(group.appeals)}</td>
+      </tr></table>
       <table cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
         <tr><td style="padding:3px 0;font-size:13px;color:${D.muted};">Total Audits</td><td style="padding:3px 0 3px 16px;font-size:13px;font-weight:600;color:${D.bright};text-align:right;width:56px;">${group.total}</td></tr>
       </table>
@@ -494,6 +583,70 @@ export interface PageLinks {
   findingUrl: (findingId: string) => string;
 }
 
+/** The Appeal Decision cell: the decision in its colour, and for an overturn
+ *  the score it moved from (red) and to (green) — "OVERTURNED 92 → 100". */
+function appealDecisionCell(appeal: AuditAppeal | undefined): string {
+  const a = appeal ?? { decision: "none" as const };
+  const word = (text: string, color: string) => `<span style="color:${color};font-weight:700;">${text}</span>`;
+  switch (a.decision) {
+    case "none": return word("NOT APPEALED", D.amber);
+    case "pending": return word("PENDING", D.muted);
+    case "denied": return word("DENIED", D.red);
+    case "decided": return word("DECIDED", D.muted);
+    case "overturned": {
+      const shift = a.before != null && a.after != null
+        ? ` <span style="color:${D.red};font-weight:600;">${a.before}</span> <span style="color:${D.blue};">&rarr;</span> <span style="color:${D.green};font-weight:600;">${a.after}</span>`
+        : "";
+      return word("OVERTURNED", D.green) + shift;
+    }
+  }
+}
+
+/** Categories still failing in plain text, then the overturned ones struck. */
+function categoriesCell(audit: DigestAudit): string {
+  const struck = (audit.overturnedCategories ?? [])
+    .map((c) => `<s style="color:${D.dim};">${esc(c)}</s>`);
+  return [esc(audit.categories.join(", ")), ...struck].filter(Boolean).join(", ");
+}
+
+const TH = `padding:0 10px 4px 0;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:${D.muted};text-align:left;white-space:nowrap;`;
+const ID_CELL = `padding:6px 10px 6px 0;font-size:12px;font-family:monospace;white-space:nowrap;`;
+
+function idCells(a: DigestAudit, links: PageLinks): string {
+  const dash = `<span style="color:${D.dim};">&mdash;</span>`;
+  // Record id → QuickBase; finding id → the audit report. Both shown, because
+  // the two systems are searched by different ids.
+  const rid = a.recordId
+    ? `<a href="${links.recordUrl(a.recordId)}" style="color:${D.blue};text-decoration:none;">${esc(a.recordId)}</a>`
+    : dash;
+  const fid = a.findingId
+    ? `<a href="${links.findingUrl(a.findingId)}" style="color:${D.blue};text-decoration:none;">${esc(a.findingId)}</a>`
+    : dash;
+  return `<td style="${ID_CELL}color:${D.blue};">${rid}</td><td style="${ID_CELL}color:${D.blue};">${fid}</td>`;
+}
+
+/** Failed Audits and Overturned Appeals sit one above the other in a card, so
+ *  they share fixed column widths — auto-sized, each table drifted to its own
+ *  content and the columns stopped lining up. */
+const AUDIT_COLUMNS = `<colgroup><col style="width:13%"><col style="width:25%"><col style="width:9%"><col style="width:28%"><col style="width:25%"></colgroup>`;
+
+function auditTable(rowsHtml: string): string {
+  return `<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;table-layout:fixed;">${AUDIT_COLUMNS}${rowsHtml}</table>`;
+}
+
+const DECISION_CELL = `padding:6px 0 6px 10px;font-size:12px;white-space:nowrap;`;
+
+/** The audits an appeal brought up to a pass, in the member's card (REQ-060). */
+function pageOverturnedAudits(member: DigestMember, links: PageLinks): string {
+  if (member.overturnedAudits.length === 0) return "";
+  const rows = member.overturnedAudits.map((a) => {
+    const score = a.score != null ? `${a.score}%` : "&mdash;";
+    return `<tr>${idCells(a, links)}<td style="padding:6px 10px 6px 0;font-size:12px;font-weight:700;color:${D.green};white-space:nowrap;">${score}</td><td style="padding:6px 0;font-size:12px;color:${D.text};line-height:1.5;">${categoriesCell(a)}</td><td style="${DECISION_CELL}">${appealDecisionCell(a.appeal)}</td></tr>`;
+  }).join("");
+  const header = `<tr><th style="${TH}">Record ID</th><th style="${TH}">Audit ID</th><th style="${TH}">Score</th><th style="${TH}">Categories</th><th style="${TH}padding-left:10px;">Appeal Decision</th></tr>`;
+  return `<p style="margin:14px 0 6px 0;font-size:13px;font-weight:600;color:${D.bright};">Overturned Appeals (${member.overturnedAudits.length})</p>${auditTable(header + rows)}`;
+}
+
 function pageFailedAudits(member: DigestMember, links: PageLinks): string {
   if (member.failedAuditTotal === 0) return "";
   const shown = member.failedAudits.length;
@@ -505,49 +658,44 @@ function pageFailedAudits(member: DigestMember, links: PageLinks): string {
   if (shown === 0) {
     return `<p style="margin:0 0 6px 0;font-size:13px;font-weight:600;color:${D.bright};">${heading}</p>`;
   }
-  const dash = `<span style="color:${D.dim};">&mdash;</span>`;
-  const idCell = `padding:6px 10px 6px 0;font-size:12px;font-family:monospace;white-space:nowrap;`;
   const rows = member.failedAudits.map((a) => {
-    // Record id → QuickBase; finding id → the audit report. Both shown, because
-    // the two systems are searched by different ids.
-    const rid = a.recordId
-      ? `<a href="${links.recordUrl(a.recordId)}" style="color:${D.blue};text-decoration:none;">${esc(a.recordId)}</a>`
-      : dash;
-    const fid = a.findingId
-      ? `<a href="${links.findingUrl(a.findingId)}" style="color:${D.blue};text-decoration:none;">${esc(a.findingId)}</a>`
-      : dash;
     const score = a.score != null ? `${a.score}%` : "&mdash;";
     // A blank Categories cell reads as data gone missing; the genie row says
     // why it has none.
     const cats = a.genie
       ? `<span style="color:${D.amber};">${GENIE_LABEL}</span>`
-      : esc(a.categories.join(", "));
-    return `<tr><td style="${idCell}color:${D.blue};">${rid}</td><td style="${idCell}color:${D.blue};">${fid}</td><td style="padding:6px 10px 6px 0;font-size:12px;font-weight:700;color:${D.red};white-space:nowrap;">${score}</td><td style="padding:6px 0;font-size:12px;color:${D.text};line-height:1.5;">${cats}</td></tr>`;
+      : categoriesCell(a);
+    return `<tr>${idCells(a, links)}<td style="padding:6px 10px 6px 0;font-size:12px;font-weight:700;color:${D.red};white-space:nowrap;">${score}</td><td style="padding:6px 0;font-size:12px;color:${D.text};line-height:1.5;">${cats}</td><td style="${DECISION_CELL}">${appealDecisionCell(a.appeal)}</td></tr>`;
   }).join("");
   // Two id columns side by side need labelling or they read as one number.
-  const th = `padding:0 10px 4px 0;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:${D.muted};text-align:left;white-space:nowrap;`;
-  const header = `<tr><th style="${th}">Record ID</th><th style="${th}">Audit ID</th><th style="${th}">Score</th><th style="${th}">Categories</th></tr>`;
-  return `<p style="margin:0 0 6px 0;font-size:13px;font-weight:600;color:${D.bright};">${heading}</p><table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;">${header}${rows}</table>`;
+  const header = `<tr><th style="${TH}">Record ID</th><th style="${TH}">Audit ID</th><th style="${TH}">Score</th><th style="${TH}">Categories</th><th style="${TH}padding-left:10px;">Appeal Decision</th></tr>`;
+  return `<p style="margin:0 0 6px 0;font-size:13px;font-weight:600;color:${D.bright};">${heading}</p>${auditTable(header + rows)}`;
 }
+
+/** Fixed-width slots on every card's summary line, so the score and the
+ *  counts start at the same place down the page whatever the name's length. */
+const SLOT = { name: 200, score: 120, failed: 100 };
 
 function pageMemberCard(member: DigestMember, links: PageLinks): string {
   const healthy = member.passPct >= HEALTHY_PASS_PCT;
   const accent = healthy ? D.blue : D.red;
   const bg = healthy ? D.passBg : D.failBg;
   const genie = member.genieInvalid > 0
-    ? `<span style="color:${D.amber};font-weight:400;">&nbsp;&nbsp;&middot;&nbsp;&nbsp;${member.genieInvalid} genie invalid</span>`
+    ? `<span style="display:inline-block;vertical-align:top;margin-right:14px;color:${D.amber};font-weight:400;">&middot;&nbsp;&nbsp;${member.genieInvalid} genie invalid</span>`
     : "";
-  const detail = member.failed === 0
+  const overturned = member.overturnedAudits.length > 0
+    ? `<span style="display:inline-block;vertical-align:top;margin-right:14px;color:${D.green};font-weight:400;">&middot;&nbsp;&nbsp;${member.overturnedAudits.length} overturned</span>`
+    : "";
+  const failedDetail = member.failed === 0
     ? `<p style="margin:0 0 14px 0;font-size:13px;color:${D.muted};font-style:italic;">No failed categories &mdash; a clean week.</p>`
     : member.categories.length === 0
     ? `<p style="margin:0 0 14px 0;font-size:13px;color:${D.muted};font-style:italic;">${member.failed} failed, but no question detail is available for ${member.failed === 1 ? "it" : "them"}.</p>`
     : `<p style="margin:0 0 4px 0;font-size:13px;font-weight:600;color:${D.bright};">All Categories Failed</p><table cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-bottom:14px;">${pageCountRows(member.categories, "4px")}</table>${pageFailedAudits(member, links)}`;
+  const detail = failedDetail + pageOverturnedAudits(member, links);
 
   return `<details id="tm-${slugify(member.name)}" style="margin:0 0 8px 0;background:${bg};border:1px solid ${D.border};border-left:3px solid ${accent};border-radius:8px;">
   <summary style="padding:12px 16px;cursor:pointer;font-size:14px;color:${D.bright};">
-    <span style="font-weight:700;">${esc(member.name)}</span>
-    <span style="color:${accent};font-weight:700;">&nbsp;&nbsp;${member.passed}/${member.total} (${member.passPct}%)</span>
-    <span style="color:${D.muted};font-weight:400;">&nbsp;&nbsp;&middot;&nbsp;&nbsp;${member.failed} failed</span>${genie}
+    <span style="display:inline-block;width:${SLOT.name}px;vertical-align:top;font-weight:700;">${esc(member.name)}</span><span style="display:inline-block;width:${SLOT.score}px;vertical-align:top;color:${accent};font-weight:700;">${member.passed}/${member.total} (${member.passPct}%)</span><span style="display:inline-block;width:${SLOT.failed}px;vertical-align:top;color:${D.muted};font-weight:400;">&middot;&nbsp;&nbsp;${member.failed} failed</span>${overturned}${genie}
   </summary>
   <div style="padding:4px 16px 16px 16px;">
     ${detail}

@@ -20,7 +20,7 @@ import type { SectionResult } from "./mod.ts";
 import { writeAuditDoneIndex, markFindingHidden, _resetQueryAuditDoneIndexCacheForTests } from "@audit/domain/data/stats-repository/mod.ts";
 import { saveFinding } from "@audit/domain/data/audit-repository/mod.ts";
 import { saveOfficeBypassConfig } from "@admin/domain/data/admin-repository/mod.ts";
-import { populateJudgeQueue } from "@judge/domain/data/judge-repository/mod.ts";
+import { populateJudgeQueue, saveAppeal } from "@judge/domain/data/judge-repository/mod.ts";
 import { resetFirestoreCredentials } from "@core/data/firestore/mod.ts";
 import type { AuditDoneIndexEntry } from "@core/dto/types.ts";
 
@@ -670,3 +670,99 @@ Deno.test("renderSection — the heading carries the row count (the headline num
   assert(html.includes(">(2)<"), "fails count rendered");
   assert(html.includes(">(0)<"), "an empty section still states zero rather than going silent");
 });
+
+// ── REQ-061 — the plain table reports' Appeal column shows the score shift ────
+
+Deno.test("REQ-061: the Appeal column shows an overturn's score shift, in the table and the CSV", () => {
+  const sections = [{
+    header: "Fails & Appeals",
+    columns: ["recordId", "appealStatus"],
+    rows: [
+      { recordId: "1", appealStatus: "complete", appealOutcome: "granted", appealScoreBefore: 92, appealScoreAfter: 100 },
+      { recordId: "2", appealStatus: "complete", appealOutcome: "partial", appealScoreBefore: 88, appealScoreAfter: 96 },
+      { recordId: "3", appealStatus: "complete", appealOutcome: "denied", appealScoreBefore: 96, appealScoreAfter: 96 },
+      { recordId: "4", appealStatus: "pending" },
+      { recordId: "5", appealStatus: "none" },
+    ],
+  }] as unknown as SectionResult[];
+  const html = renderSections(sections);
+  assert(html.includes("Overturned 92 &rarr; 100"), "full overturn");
+  assert(html.includes("Overturned 88 &rarr; 96"), "partial overturn");
+  assert(html.includes(">Denied<"), "denied");
+  assert(html.includes(">Pending<"));
+  const csv = buildCsv(sections);
+  assert(csv.includes("Overturned 92 → 100"), csv);
+  assert(csv.includes("Overturned 88 → 96"));
+  assert(csv.includes(",Denied"));
+});
+
+// ── REQ-059 / REQ-060 — rows carry which way an appeal went ───────────────────
+
+Deno.test({ name: "REQ-059: queryReportData — a decided appeal brings its outcome, score shift and overturned categories onto the row", sanitizeOps: false, sanitizeResources: false, fn: async () => {
+  resetFirestoreCredentials();
+  _resetQueryAuditDoneIndexCacheForTests();
+  const ORG = "test-appealshift-" + crypto.randomUUID().slice(0, 8);
+  const now = Date.now();
+  const q = (header: string, answer: string, judgeAction?: "overturn" | "uphold") => ({ header, answer, ...(judgeAction ? { judgeAction } : {}) });
+  const rec = (rid: string) => ({ RecordId: rid, VoName: "GS MB - Aubri Long", ActivatingOffice: "GS MB", Shift: "AM" });
+
+  // Overturned to 100 — the appeal record carries the stamped outcome.
+  await saveFinding(ORG as any, { id: "full", findingStatus: "finished", record: rec("527323"),
+    answeredQuestions: [q("TimeShare Owner", "Yes", "overturn"), q("Age", "Yes", "overturn"), ...Array.from({ length: 23 }, (_, i) => q(`Q${i}`, "Yes"))] } as any);
+  await saveAppeal(ORG as any, { findingId: "full", appealedAt: now, status: "complete", outcome: "granted", overturnedCount: 2, upheldCount: 0, scoreBefore: 92, scoreAfter: 100 });
+  // Decided before outcomes were stamped — recovered from the judged finding.
+  await saveFinding(ORG as any, { id: "old", findingStatus: "finished", record: rec("104"),
+    answeredQuestions: [q("Age", "Yes", "overturn"), q("Conf Email", "No", "uphold"), q("A", "Yes"), q("B", "Yes")] } as any);
+  await saveAppeal(ORG as any, { findingId: "old", appealedAt: now, status: "complete" });
+  // Denied, and one never appealed.
+  await saveFinding(ORG as any, { id: "deny", findingStatus: "finished", record: rec("526089"), answeredQuestions: [q("Conf Email", "No", "uphold")] } as any);
+  await saveAppeal(ORG as any, { findingId: "deny", appealedAt: now, status: "complete", outcome: "denied", overturnedCount: 0, upheldCount: 1, scoreBefore: 96, scoreAfter: 96 });
+
+  const idx = (findingId: string, recordId: string, score: number) => writeAuditDoneIndex(ORG as any, {
+    findingId, completedAt: now, doneAt: now, completed: true, reason: "reviewed",
+    score, recordId, voName: "Aubri Long", department: "GS MB", shift: "AM", isPackage: false,
+  } as any, { assumeFinished: true });
+  await idx("full", "527323", 100);
+  await idx("old", "104", 75);
+  await idx("deny", "526089", 96);
+  await idx("never", "105", 96);
+
+  const config = {
+    name: "GS MB Audits", recipients: ["x@y.com"], weeklyType: "internal",
+    reportSections: [{ header: "GS MB", columns: IDX_COLUMNS, criteria: [] }],
+    dateRange: { mode: "fixed", from: now - 1000, to: now + 1000 },
+    onlyCompleted: true,
+    topLevelFilters: [{ field: "department", operator: "equals", value: "GS MB" }],
+  };
+  const rows = new Map((await queryReportData(ORG as any, config as any))[0].rows.map((r) => [r.findingId, r]));
+
+  const full = rows.get("full")!;
+  assertEquals([full.appealStatus, full.appealOutcome, full.appealScoreBefore, full.appealScoreAfter], ["complete", "granted", 92, 100]);
+  assertEquals(full.overturnedCategories, ["TimeShare Owner", "Age"]);
+  const old = rows.get("old")!;
+  assertEquals([old.appealOutcome, old.appealScoreBefore, old.appealScoreAfter], ["partial", 50, 75], "back-filled from the judged finding");
+  assertEquals(old.overturnedCategories, ["Age"]);
+  assertEquals(rows.get("deny")!.appealOutcome, "denied");
+  assertEquals(rows.get("never")!.appealStatus, "none");
+  assertEquals(rows.get("never")!.appealOutcome, undefined);
+}});
+
+Deno.test({ name: "REQ-061: queryReportData — a plain table report with an Appeal column gets the score shift too", sanitizeOps: false, sanitizeResources: false, fn: async () => {
+  resetFirestoreCredentials();
+  _resetQueryAuditDoneIndexCacheForTests();
+  const ORG = "test-appealcol-" + crypto.randomUUID().slice(0, 8);
+  const now = Date.now();
+  await saveAppeal(ORG as any, { findingId: "g", appealedAt: now, status: "complete", outcome: "granted", overturnedCount: 1, upheldCount: 0, scoreBefore: 96, scoreAfter: 100 });
+  await writeAuditDoneIndex(ORG as any, {
+    findingId: "g", completedAt: now, doneAt: now, completed: true, reason: "reviewed",
+    score: 100, recordId: "R9", voName: "Bryan Lopez", department: "GS MB", shift: "AM", isPackage: false,
+  } as any, { assumeFinished: true });
+  const config = {
+    name: "Fails & Appeals", recipients: ["x@y.com"],
+    reportSections: [{ header: "t", columns: ["recordId", "appealStatus"], criteria: [] }],
+    dateRange: { mode: "fixed", from: now - 1000, to: now + 1000 }, onlyCompleted: true,
+  };
+  const sections = await queryReportData(ORG as any, config as any);
+  const html = renderSections(sections);
+  assert(html.includes("Overturned 96 &rarr; 100"), html);
+}});

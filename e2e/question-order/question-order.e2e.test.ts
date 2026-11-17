@@ -334,6 +334,9 @@ Deno.test("REQ-055: the list is the department's — a manager's save sets all t
     // All time through now: on a Monday the default window is last week and
     // would leave out these audits from an hour ago (REQ-040).
     await page.goto(`/vo?since=0&until=${Date.now()}`);
+    // "All time": these audits landed today, and on a Monday the default
+    // window is last week only (REQ-040) — the window isn't what's tested here.
+    await page.goto("/vo?since=0");
     expect(await page.locator("#vo-byq").isChecked(), "the VO's box is checked by default too");
     const voIds = await page.locator("#vo-queue-table tr[data-finding-id]").evaluateAll(
       // deno-lint-ignore no-explicit-any

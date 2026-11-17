@@ -38,7 +38,9 @@ export function readVoFilterParams(sp: URLSearchParams, now = Date.now()): VoFil
     mcc: sp.get("mcc") === "1",
     byq: sp.has("byq") ? sp.getAll("byq").includes("1") : true,
     since: ms(sp.get("since")) ?? def.since,
-    until: ms(sp.get("until")) ?? def.until,
+    // The default's Monday cut-off (last week only) belongs to the default.
+    // A window the VO picked with no end — "All time" is since=0 — runs to now.
+    until: ms(sp.get("until")) ?? (ms(sp.get("since")) !== undefined ? now : def.until),
   };
 }
 

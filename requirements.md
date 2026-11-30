@@ -1178,3 +1178,33 @@ Tests: `src/judge/domain/business/overturn-review/overturn-review.int.test.ts` �
 "REQ-062: …" (int); `e2e/overturn-review/overturn-review.e2e.test.ts` —
 "REQ-062: …" (e2e). Unit n/a — the behavior is storage and queue state, no pure
 logic.
+## REQ-063 — Next Audit after YES opens the next audit, not "All caught up"
+
+> "after I complete a package audit, I always get this screen … this is after I
+> type 'yes' to submit and move forward. Yet, when I go back to the dashboard
+> and hit the queue, I have more. So 'all caught up' isn't true."
+
+Finishing an audit's last question with the Y/N keys swaps the panel (and the
+hidden `#hx-email` in it) for "All questions decided"; typing YES then cleared
+the held reviewer, so Next Audit asked `/api/review/next-fragment?reviewer=`
+(blank), the API refused it, and the page drew "All caught up" while audits
+were still queued. Reproduced locally on both package and internal audits. Now
+Next Audit reads the reviewer from `#queue-content[data-reviewer]`, which no
+swap replaces, and the fragment claims for the logged-in user whenever the
+reviewer it is given is blank.
+
+Tests: `frontend/tests/lib/review-next.test.ts` — "REQ-063: a blank reviewer
+falls back to the logged-in user" (unit); `e2e/next-audit/next-audit.e2e.test.ts`
+— "REQ-063: after YES on a package audit …" and "REQ-063: after YES on an
+internal audit …" (e2e). Int n/a — no storage behavior changed.
+## REQ-064 — A failed next-audit load is an error, never "All caught up"
+
+> "So 'all caught up' isn't true."
+
+When `/review/api/next` refuses a request (`{ error }`), the next-audit fragment
+shows "Couldn't load the next audit" with the reason, a Retry and a Dashboard
+link. Only a real empty claim shows "All caught up".
+
+Tests: `frontend/tests/lib/review-next.test.ts` — "REQ-064: a server error is an
+error, not an empty queue" (unit). Int n/a — no storage behavior; e2e n/a — after
+REQ-063 the UI can no longer send the request the API refuses.

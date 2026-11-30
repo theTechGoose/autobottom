@@ -72,7 +72,7 @@ export default define.page(async function ReviewQueue(ctx) {
       {/* TranscriptInteractive lives OUTSIDE #queue-content so its mount
           survives every HTMX swap of the queue panel. See island header. */}
       <TranscriptInteractive />
-      <div class="queue-layout" id="queue-content" data-mode="review" data-allowed-types={typesCsv}>
+      <div class="queue-layout" id="queue-content" data-mode="review" data-allowed-types={typesCsv} data-reviewer={user.email}>
         {showRetryPlaceholder ? (
           <div
             class="queue-left"

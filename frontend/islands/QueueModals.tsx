@@ -204,9 +204,10 @@ export default function QueueModals() {
     // "Next Audit" button on completion modal → loads next finding via fragment
     function nextAudit() {
       if (completionOverlayRef.current) completionOverlayRef.current.style.display = "none";
-      const reviewer = pendingFinalizeRef.current.reviewer
-        || (document.getElementById("hx-email") as HTMLInputElement | null)?.value
-        || "";
+      // #queue-content is never swapped, so its data-reviewer survives the
+      // keyboard path that replaces the panel holding #hx-email (REQ-063).
+      // pendingFinalizeRef is already cleared by the time YES has finalized.
+      const reviewer = (document.getElementById("queue-content") as HTMLElement | null)?.dataset.reviewer ?? "";
       // Pull the saved type filter the page rendered server-side. Empty
       // string = no filter (matches today's behaviour for unscoped reviewers).
       const typesCsv = (document.querySelector("[data-allowed-types]") as HTMLElement | null)

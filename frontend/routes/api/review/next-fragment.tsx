@@ -8,11 +8,14 @@ import { renderToString } from "preact-render-to-string";
 import { VerdictPanel } from "../../../components/VerdictPanel.tsx";
 import { TranscriptPanel } from "../../../components/TranscriptPanel.tsx";
 import type { ReviewItem } from "../../../components/VerdictPanel.tsx";
+import { nextErrorPanel, nextOutcome, resolveReviewer } from "../../../lib/review-next.ts";
 
 export const handler = define.handlers({
   async GET(ctx) {
     const url = new URL(ctx.req.url);
-    const reviewer = url.searchParams.get("reviewer") ?? "";
+    // Blank reviewer (e.g. Next Audit after the panel holding the email was
+    // swapped out) → claim for the logged-in user, never for nobody (REQ-063).
+    const reviewer = resolveReviewer(url.searchParams.get("reviewer"), ctx.state.user?.email);
     // Prefer caller-supplied types (used by QueueModals/Refresh button which
     // already have the reviewer's preference in the DOM). Fall back to looking
     // it up directly so any direct hit still respects the saved filter.
@@ -28,12 +31,18 @@ export const handler = define.handlers({
     }
     try {
       const next = await apiFetch<{
-        buffer: ReviewItem[];
+        buffer?: ReviewItem[];
         remaining: number;
         retry?: boolean;
+        error?: string;
         fullBuffer?: ReviewItem[];
         decisions?: Record<string, "confirm" | "flip">;
       }>(`/review/api/next?reviewer=${encodeURIComponent(reviewer)}&types=${encodeURIComponent(typesCsv)}`, ctx.req);
+      // A refusal is an error, never "All caught up" (REQ-064).
+      if (nextOutcome(next) === "error") {
+        const retryUrl = `/api/review/next-fragment?reviewer=${encodeURIComponent(reviewer)}&types=${encodeURIComponent(typesCsv)}&retry=0`;
+        return new Response(nextErrorPanel(String(next.error), retryUrl), { headers: { "content-type": "text/html" } });
+      }
       const buffer = next.buffer ?? [];
       const item = buffer[0] ?? null;
       // Retry signal — backend told us either there's a transient FS

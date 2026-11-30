@@ -57,10 +57,12 @@ async function reviewer(kind: Kind): Promise<string> {
 function keyboardFinishThenNext(kind: Kind, label: string) {
   return (t: Deno.TestContext) =>
     story(t, async ({ page, expect }) => {
-      // Years back, one second apart: the first is claimed first, the second
-      // next. Each run goes 10× further back than real time has passed, so a
-      // rerun's audits are older than anything an earlier run left queued.
-      const base = Date.UTC(2020, 0, 1) - (Date.now() - Date.UTC(2026, 0, 1)) * 10;
+      // Before the epoch, one second apart: the first is claimed first, the
+      // second next. Other stories queue audits with no completedAt, which
+      // sorts as 0, so ours must be older than that to never claim theirs;
+      // each run goes 10× further back than real time has passed, so a rerun's
+      // audits are older than anything an earlier run left queued.
+      const base = -Date.UTC(2000, 0, 1) - (Date.now() - Date.UTC(2026, 0, 1)) * 10;
       const first = await queuedAudit(kind, base);
       const second = await queuedAudit(kind, base + 1_000);
       const email = await reviewer(kind);

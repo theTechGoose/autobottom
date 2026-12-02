@@ -16,7 +16,7 @@ import {
 } from "@core/data/firestore/mod.ts";
 import { asAnswerText } from "@core/dto/types.ts";
 import { getFinding, saveFinding } from "@audit/domain/data/audit-repository/mod.ts";
-import { getHiddenFindingIds } from "@audit/domain/data/stats-repository/mod.ts";
+import { getHiddenFindingIds, isFindingNullified } from "@audit/domain/data/stats-repository/mod.ts";
 import { normalizeQuestionKey, configKeyForFinding, yyyymm } from "@audit/domain/data/question-stats-repository/mod.ts";
 import type { OrgId } from "@core/data/deno-kv/mod.ts";
 import { shortQuestionLabel } from "@core/business/question-labels/mod.ts";
@@ -62,6 +62,7 @@ export async function writeFailedFindingRows(
   const findingId = String(finding?.id ?? "");
   if (!findingId) return 0;
   await deleteFailedFindingRows(orgId, findingId);
+  if (await isFindingNullified(orgId, findingId)) return 0;
 
   const answered = finding?.answeredQuestions as IAnsweredQuestion[] | undefined;
   if (!Array.isArray(answered) || answered.length === 0) return 0;

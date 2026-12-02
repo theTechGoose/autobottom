@@ -147,22 +147,11 @@ export class AuditController {
       const awaitingReview = await isAwaitingReview(orgId, id).catch(() => false);
       return { ...read.finding, awaitingReview };
     }
-    // Diagnostic: where else might this finding live?
-    try {
-      const { listStoredByIdPrefix, getDoc, encodeDocId } = await import("@core/data/firestore/mod.ts");
-      const exactDocId = encodeDocId("audit-finding", orgId, id);
-      const headerDoc = await getDoc(exactDocId);
-      console.log(`[GET-FINDING] header doc at ${exactDocId} → ${headerDoc ? "EXISTS" : "missing"}`);
-      if (headerDoc) {
-        console.log(`[GET-FINDING] header keys: ${Object.keys(headerDoc).join(", ")} totalChunks=${(headerDoc as Record<string, unknown>).totalChunks ?? "n/a"}`);
-      }
-      const matches = await listStoredByIdPrefix<unknown>(`audit-finding__`, { limit: 50000 });
-      const byId = matches.filter((m) => m.id.endsWith(`__${id}`));
-      console.log(`[GET-FINDING] found ${byId.length} doc(s) with finding id ${id} across all orgs:`);
-      for (const m of byId.slice(0, 10)) console.log(`[GET-FINDING]   - ${m.id} (key=${JSON.stringify(m.key)})`);
-    } catch (err) {
-      console.error(`[GET-FINDING] diagnostic scan failed: ${err instanceof Error ? err.message : String(err)}`);
-    }
+    // A plain not-found. This used to run a "where else might it live" scan of
+    // up to 50,000 audit-finding docs, bodies included, which ran the isolate
+    // out of memory (502 OUT_OF_MEMORY) on every report link to a deleted
+    // audit (REQ-067).
+    console.log(`[GET-FINDING] ${id} not found in org ${orgId}`);
     return { error: "not found" };
   }
 

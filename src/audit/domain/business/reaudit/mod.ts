@@ -59,6 +59,7 @@ export async function startReauditWithGenies(
 
   const old = await step("getFinding", findingId, () => getFinding(orgId, findingId));
   if (!old) throw new Error(`finding not found: ${findingId}`);
+  if (old.nullifiedAt) throw new Error(`audit ${findingId} was nullified — it can't be re-audited`);
   await assertReviewedBeforeAppeal(orgId, findingId);
 
   const normalized = input.recordingIds.map((r) => String(r).trim()).filter(Boolean);

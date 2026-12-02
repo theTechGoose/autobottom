@@ -614,19 +614,6 @@ export class DashboardController {
   @Get("review-queue/data") @ReturnedType(ReviewStatsResponse)
   async reviewQueueData() { return getReviewStats(ORG()); }
 
-  @Get("delete-finding") @ReturnedType(OkMessageResponse)
-  async deleteFinding(@Query("findingId") findingId: string) {
-    if (!findingId) return { error: "findingId required" };
-    try {
-      const { adminDeleteFindingLegacy } = await import("@judge/domain/data/judge-repository/mod.ts");
-      await adminDeleteFindingLegacy(ORG(), findingId);
-      return { ok: true, findingId };
-    } catch (err) {
-      console.warn(`⚠️ [DELETE-FINDING] ${findingId} failed — soft fallback:`, err);
-      return { ok: false, retry: true, findingId, error: "Server busy, please retry" };
-    }
-  }
-
   @Get("audits-by-record") @ReturnedType(AuditsDataResponse)
   async auditsByRecord(@Query("recordId") recordId: string) {
     if (!recordId) return { error: "recordId required" };

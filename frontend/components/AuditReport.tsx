@@ -255,7 +255,7 @@ export function AuditReport({ finding, id, auditorEmail = "", isAdmin = false }:
               <a
                 href={`/audit/scrub?id=${encodeURIComponent(id)}`}
                 class="sf-btn ghost"
-                style="text-decoration:none;white-space:nowrap;"
+                style="text-decoration:none;white-space:nowrap;display:inline-flex;align-items:center;min-height:28px;"
                 title="Open this audit with a click-to-seek transcript"
               >Scrub Transcript</a>
             )}

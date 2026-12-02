@@ -1406,11 +1406,27 @@ export async function listStoredByKeyPrefix<T>(
 const CHUNK_BYTES = 700_000;
 
 /** Read a chunked value. Returns null if header missing or chunks corrupt. */
-export async function getStoredChunked<T>(type: string, org: string, ...key: (string | number)[]): Promise<T | null> {
+export function getStoredChunked<T>(type: string, org: string, ...key: (string | number)[]): Promise<T | null> {
+  return readChunked<T>(type, org, key, false);
+}
+
+/** Read a chunked value that is only valid while it has an expiry — a cache.
+ *  An entry stored WITHOUT `_expiresAt` is treated as a miss: it would
+ *  otherwise never expire and be served forever (REQ-068 — the May 6 KV
+ *  migration left three destination question caches like that for 7 months). */
+export function getStoredChunkedExpiring<T>(type: string, org: string, ...key: (string | number)[]): Promise<T | null> {
+  return readChunked<T>(type, org, key, true);
+}
+
+function readChunked<T>(type: string, org: string, key: (string | number)[], requireExpiry: boolean): Promise<T | null> {
   return withTiming(`getChunked:${type}`, async () => {
     const baseId = encodeDocId(type, org, ...key);
     const header = await getDoc(baseId);
     if (!header) return null;
+    if (requireExpiry && typeof header._expiresAt !== "number") {
+      console.warn(`⚠️ [FIRESTORE] ${baseId} has no expiry — treating the cache entry as a miss`);
+      return null;
+    }
     // If we never had to chunk the payload, the body IS the value (object payload).
     if (!("totalChunks" in header)) return unwrapPayload<T>(header);
     const totalChunks = header.totalChunks as number;

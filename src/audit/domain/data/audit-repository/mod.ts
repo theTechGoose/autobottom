@@ -3,7 +3,7 @@
 
 import {
   getStored, setStored, setStoredIfAbsent,
-  getStoredChunked, setStoredChunked, deleteStoredChunked,
+  getStoredChunked, getStoredChunkedExpiring, setStoredChunked, deleteStoredChunked,
 } from "@core/data/firestore/mod.ts";
 import type { OrgId } from "@core/data/deno-kv/mod.ts";
 
@@ -197,7 +197,7 @@ export async function cacheAnswer(orgId: OrgId, auditId: string, questionText: s
 }
 
 export async function getCachedQuestions(orgId: OrgId, destinationId: string): Promise<any[] | null> {
-  return await getStoredChunked<any[]>("destination-questions", orgId, destinationId);
+  return await getStoredChunkedExpiring<any[]>("destination-questions", orgId, destinationId);
 }
 
 export async function cacheQuestions(orgId: OrgId, destinationId: string, questions: any[]): Promise<void> {

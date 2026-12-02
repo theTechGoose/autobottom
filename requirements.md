@@ -1208,3 +1208,22 @@ link. Only a real empty claim shows "All caught up".
 Tests: `frontend/tests/lib/review-next.test.ts` — "REQ-064: a server error is an
 error, not an empty queue" (unit). Int n/a — no storage behavior; e2e n/a — after
 REQ-063 the UI can no longer send the request the API refuses.
+## REQ-068 — A destination question cache with no expiry is a miss, not forever
+
+> "why don't we handle a destination without an expiry cache via code?"
+
+The May 6 KV → Firestore migration wrote the question caches for destinations
+66, 70 and 1302 without `_expiresAt`, so they never expired and step-prepare
+served the May questions until 2026-12-02 (audit `Q3Bsog0LydvGYww6b79kr` was
+asked "$150" while QuickBase said "$200"). `getCachedQuestions` now reads
+through `getStoredChunkedExpiring`, which treats a cache entry with no expiry
+as a miss: step-prepare asks QuickBase again and `cacheQuestions` rewrites the
+entry with its 10-minute TTL. The last-known-good fallback keeps no expiry on
+purpose and is unchanged.
+
+Tests: `src/audit/domain/data/audit-repository/int.test.ts` — "REQ-068: a
+destination's cached questions with no expiry are a cache miss…", "REQ-068:
+questions cached by the app (10-minute expiry) are still served…", "REQ-068:
+re-caching a destination that had no expiry leaves it expiring in 10 minutes…"
+(int). Unit n/a — the rule is about what is stored in Firestore, proven against
+the emulator. E2e n/a — no page shows the question cache.

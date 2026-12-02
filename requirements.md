@@ -1208,3 +1208,63 @@ link. Only a real empty claim shows "All caught up".
 Tests: `frontend/tests/lib/review-next.test.ts` — "REQ-064: a server error is an
 error, not an empty queue" (unit). Int n/a — no storage behavior; e2e n/a — after
 REQ-063 the UI can no longer send the request the API refuses.
+## REQ-065 — Deleting an audit nullifies it: out of every report, kept in Firestore
+
+> "Let's make sure that when we delete an audit, it disappears from all
+> reporting, however we can still see the audit in the firestore for research
+> purposes. Other than that, the audit effectively disappears from all indexes,
+> all reports, all views, nobody but admins can see it"
+
+The admin dashboard's Find Audit → Delete no longer erases the audit. It
+nullifies it (`nullifyFinding`, POST `/admin/nullify-finding`, admin session
+only, which records who did it). The audit document and transcript stay in
+Firestore, stamped `nullifiedAt` / `nullifiedBy`, plus an `audit-nullified`
+marker. Everything that makes it count is removed: its audit-history row (audit
+history, record search, email reports and weekly sheets read it), its
+completed-audit stat, its chargeback and wire-deduction (payroll) entries, its
+question-failure counts, its failed-audits rows, and every review, judge and
+manager queue entry. It is hidden, so every hidden-filtered read drops it. The
+marker stops any writer from indexing it again (re-review, flips, backfills,
+index repair, the record-search self-heal, restore-from-duplicate), and appeals
+and re-audits of it are refused.
+
+The old delete looked up the audit-history row's key with a scan capped at 1000
+rows. On an org with tens of thousands of rows it missed, so the row (and the
+completed stat, the same way) stayed behind and the audit kept showing in
+reports. Nullify sweeps both indexes with uncapped keys-only scans.
+
+Tests: `src/audit/domain/business/nullify/nullify.int.test.ts` — "REQ-065: …"
+(int); `e2e/nullify-audit/nullify-audit.e2e.test.ts` — "REQ-065: Delete on the
+dashboard takes the audit out of record search" (e2e). Unit n/a — the behavior
+is storage state and write guards, no pure logic.
+## REQ-066 — A nullified audit's report link still opens, marked NULLIFIED
+
+> "when the report is generated and an email is sent - that's fine, it can stay
+> there and people will be able to click an email, but the report is marked with
+> some big thing on the UI like "NULLIFIED""
+
+`/audit/report?id=` for a nullified audit still renders the report for anyone
+with the link, under a full-width red NULLIFIED banner. The banner shows the
+date, says the audit counts toward no score, report or payroll, and names who
+nullified it only to admins. The appeal buttons are gone.
+
+Tests: `frontend/tests/components/audit-report.test.tsx` — "REQ-066: a
+nullified audit's report carries a NULLIFIED banner and no appeal buttons"
+(unit); `e2e/nullify-audit/nullify-audit.e2e.test.ts` — "REQ-066: the emailed
+report link still opens a deleted audit, marked NULLIFIED" (e2e). Int n/a — the
+storage side is REQ-065's.
+## REQ-067 — A report link to an audit that no longer exists says so instead of crashing
+
+> "So when I deleted the audit, this is what the link is?" (a 502
+> OUT_OF_MEMORY page)
+
+`GET /audit/finding` for an id it couldn't find ran a debug scan of up to
+50,000 audit-finding documents, bodies included, across every org. That ran the
+deployment out of memory on any report link to an audit the old delete had
+erased. It now answers "not found" straight away, and the report page shows its
+existing "No audit finding with id …" notice.
+
+Tests: `e2e/nullify-audit/nullify-audit.e2e.test.ts` — "REQ-067: the report
+link of an audit that no longer exists says so instead of crashing" (e2e).
+Unit n/a — no logic left, the scan is deleted; int n/a — the emulator holds too
+few audits for the scan to exhaust memory, so only the page outcome is testable.

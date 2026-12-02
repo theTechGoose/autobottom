@@ -16,7 +16,6 @@ import { writeFailedFindingRows } from "@audit/domain/data/failed-finding-reposi
 import {
   deleteChargebackEntry,
   deleteWireDeductionEntry,
-  deleteAuditDoneIndexEntry,
   deleteDoneIdxRowsForFinding,
   deleteCompletedStat,
   getChargebackEntries,
@@ -834,32 +833,9 @@ async function collectKeysForFinding(
   return out;
 }
 
-export async function adminDeleteFinding(orgId: OrgId, findingId: string): Promise<void> {
-  // Find completedAt for audit-done-idx cleanup (best effort)
-  let completedAt = Date.now();
-  const idx = await listStoredWithKeys<{ findingId: string; completedAt: number }>("audit-done-idx", orgId);
-  for (const { value } of idx) {
-    if (value?.findingId === findingId) { completedAt = value.completedAt; break; }
-  }
-
-  const keys = await collectKeysForFinding(orgId, findingId);
-
-  // Also delete the finding chunks themselves via the chunked helper
-  const { deleteStoredChunked } = await import("@core/data/firestore/mod.ts");
-  await deleteStoredChunked("audit-finding", orgId, findingId);
-
-  for (const { type, key } of keys) await deleteStored(type, orgId, ...key);
-
-  await deleteChargebackEntry(orgId, findingId).catch(() => {});
-  await deleteWireDeductionEntry(orgId, findingId).catch(() => {});
-  await deleteAuditDoneIndexEntry(orgId, findingId, completedAt).catch(() => {});
-  await deleteCompletedStat(orgId, findingId).catch(() => {});
-
-  console.log(`[ADMIN-DELETE] 🗑️ ${findingId}: cleaned ${keys.length} entries + finding chunks + cb/wire/done-idx/stat`);
-}
-
-/** Like adminDeleteFinding minus the finding-chunk delete — keeps the
- *  finding alive for the report page after a recording-swap appeal. */
+/** Clear a finding from every queue and index while keeping the finding
+ *  itself — for the report page after a recording-swap appeal, a dedup
+ *  eviction, or a nullify (REQ-065). */
 export async function cleanupFindingFromIndices(
   orgId: OrgId,
   findingId: string,
@@ -886,7 +862,6 @@ export async function cleanupFindingFromIndices(
 
 export const claimNextItemLegacy = claimNextItem;
 export const undoDecisionLegacy = undoDecision;
-export const adminDeleteFindingLegacy = adminDeleteFinding;
 
 // ── Backfill chargeback/wire entries from current finding state ─────────────
 

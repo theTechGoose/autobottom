@@ -43,6 +43,7 @@ export async function fileJudgeAppeal(
 
   const finding = await step("getFinding", findingId, () => getFinding(orgId, findingId));
   if (!finding) throw new Error(`finding not found: ${findingId}`);
+  if (finding.nullifiedAt) throw new Error(`audit ${findingId} was nullified — it can't be appealed`);
   await assertReviewedBeforeAppeal(orgId, findingId);
 
   const all = (finding.answeredQuestions ?? []) as Array<Record<string, unknown>>;

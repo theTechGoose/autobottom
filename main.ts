@@ -221,6 +221,28 @@ async function handleManagerQueueClear(req: Request): Promise<Response> {
   }
 }
 
+/** The admin dashboard's Delete: nullify ONE audit (REQ-065). It stays in
+ *  Firestore, leaves every index / report / view, and its emailed report link
+ *  shows it NULLIFIED. Dispatched here, not through danet, so it can check the
+ *  caller is an admin and record WHO nullified it from the session itself. */
+async function handleNullifyFinding(req: Request): Promise<Response> {
+  if (req.method !== "POST") return Response.json({ error: "method not allowed" }, { status: 405 });
+  const auth = await authenticate(req);
+  if (!auth) return Response.json({ error: "unauthorized" }, { status: 401 });
+  if (auth.role !== "admin") return Response.json({ error: "forbidden" }, { status: 403 });
+  let body: { findingId?: string } = {};
+  try { body = await req.json(); } catch { /* empty body → 400 below */ }
+  const findingId = String(body.findingId ?? "").trim();
+  if (!findingId) return Response.json({ ok: false, error: "findingId required" }, { status: 400 });
+  const { nullifyFinding } = await import("@audit/domain/business/nullify/mod.ts");
+  try {
+    return Response.json({ ok: true, ...(await nullifyFinding(auth.orgId, findingId, auth.email)) });
+  } catch (err) {
+    console.warn(`⚠️ [NULLIFY] ${findingId} failed:`, err);
+    return Response.json({ ok: false, error: (err as Error).message });
+  }
+}
+
 /** Shared auth + scope resolution for /manager/api/queue and /manager/api/stats.
  *  Managers only ever see their own team's queue (department+shift scope,
  *  same semantics as audit-history); admins and the super-manager have no
@@ -943,6 +965,7 @@ const AUTH_CONTEXT_HANDLERS: Record<string, (req: Request) => Promise<Response>>
   "/manager/api/scope": handleManagerScope,
   "/manager/api/question-order": handleQuestionOrder,
   "/manager/api/queue/clear": handleManagerQueueClear,
+  "/admin/nullify-finding": handleNullifyFinding,
   "/vo/api/queue": handleVoQueue,
   "/vo/api/review": handleVoReview,
   "/agent/api/game-state": handleGameState,

@@ -270,10 +270,10 @@ export function AuditReport({ finding, id, auditorEmail = "", isAdmin = false }:
         <div
           id="rpt-nullified"
           role="alert"
-          style="margin:18px 0;padding:22px 24px;border:4px solid #b91c1c;border-radius:12px;background:#fef2f2;color:#991b1b;text-align:center;"
+          style="margin:14px 0;padding:10px 18px;border:2px solid #b91c1c;border-radius:10px;background:#fef2f2;color:#991b1b;text-align:center;"
         >
-          <div style="font-size:56px;font-weight:900;letter-spacing:10px;line-height:1;">NULLIFIED</div>
-          <div style="margin-top:10px;font-size:14px;font-weight:600;">
+          <div style="font-size:26px;font-weight:900;letter-spacing:6px;line-height:1;">NULLIFIED</div>
+          <div style="margin-top:6px;font-size:12px;font-weight:600;">
             This audit was nullified on {formatNullifiedAt(finding.nullifiedAt!)}{isAdmin && finding.nullifiedBy ? ` by ${finding.nullifiedBy}` : ""}.
             It does not count toward any score, report or payroll, and it can't be appealed.
           </div>

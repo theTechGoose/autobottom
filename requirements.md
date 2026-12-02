@@ -1268,3 +1268,14 @@ Tests: `e2e/nullify-audit/nullify-audit.e2e.test.ts` — "REQ-067: the report
 link of an audit that no longer exists says so instead of crashing" (e2e).
 Unit n/a — no logic left, the scan is deleted; int n/a — the emulator holds too
 few audits for the scan to exhaust memory, so only the page outcome is testable.
+## REQ-066 AMENDMENT — the NULLIFIED banner is smaller
+
+> "okay lets make that a little smaller perhaps.."
+
+The banner keeps its red border, NULLIFIED headline and explanation, but at
+about half the size: a 26px headline (was 56px) and tighter padding, so it
+stands no taller than 90px (it was 135px).
+
+Tests: `e2e/nullify-audit/nullify-audit.e2e.test.ts` — "REQ-066 AMENDMENT: the
+NULLIFIED banner is smaller — still a red alert, no taller than 90px" (e2e).
+Unit n/a — a size is only measurable in a browser; int n/a — no storage change.

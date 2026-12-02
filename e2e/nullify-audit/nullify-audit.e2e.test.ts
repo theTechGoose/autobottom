@@ -96,3 +96,17 @@ Deno.test("REQ-067: the report link of an audit that no longer exists says so in
     await page.getByText(/No audit finding with id/).waitFor();
     expect(true, "it explains the audit was not found");
   }));
+
+Deno.test("REQ-066 AMENDMENT: the NULLIFIED banner is smaller — still a red alert, no taller than 90px", (t) =>
+  story(t, async ({ page, expect }) => {
+    const { id } = await finishedAudit();
+    await nullifyFinding(ORG, id, "admin@monsterrg.com");
+
+    await page.goto(`/audit/report?id=${encodeURIComponent(id)}`);
+    const banner = page.locator("#rpt-nullified");
+    await banner.waitFor();
+    const box = await banner.boundingBox();
+    expect(!!box && box.height <= 90, `the banner is at most 90px tall (got ${box?.height}px)`);
+    expect(/NULLIFIED/.test(await banner.innerText()), "it still says NULLIFIED");
+    expect(/does not count/.test(await banner.innerText()), "and still says why");
+  }));

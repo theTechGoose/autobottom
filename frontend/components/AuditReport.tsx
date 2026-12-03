@@ -83,6 +83,10 @@ interface Finding {
   reAuditedTo?: string;
   /** Set by GET /audit/finding — queued for review, review not finished. */
   awaitingReview?: boolean;
+  /** Set when an admin deletes the audit (REQ-065/066): it stays readable here,
+   *  under a NULLIFIED banner, but counts in no report. */
+  nullifiedAt?: number;
+  nullifiedBy?: string;
   /** Multi-recording audits: per-track S3 keys (length = recording count). */
   s3RecordingKeys?: string[];
   /** Multi-recording audits: per-track recording IDs (genie IDs). */
@@ -136,6 +140,12 @@ function formatTranscript(text: string): string {
     .replace(/\[CUSTOMER\]/g, '[GUEST]');
 }
 
+function formatNullifiedAt(ms: number): string {
+  return new Date(ms).toLocaleString("en-US", {
+    timeZone: "America/New_York", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit",
+  }) + " ET";
+}
+
 export function AuditReport({ finding, id, auditorEmail = "", isAdmin = false }: { finding: Finding; id: string; auditorEmail?: string; isAdmin?: boolean }) {
   const questions = finding.answeredQuestions ?? [];
   const total = questions.length;
@@ -144,6 +154,7 @@ export function AuditReport({ finding, id, auditorEmail = "", isAdmin = false }:
   const passRate = total > 0 ? Math.round((yesCount / total) * 100) : 0;
   const passed = noCount === 0 && total > 0;
   const finished = finding.findingStatus === "finished";
+  const nullified = typeof finding.nullifiedAt === "number";
 
   const record = (finding.record ?? {}) as Record<string, unknown>;
   const recordId = String(record.RecordId ?? "");
@@ -244,13 +255,30 @@ export function AuditReport({ finding, id, auditorEmail = "", isAdmin = false }:
               <a
                 href={`/audit/scrub?id=${encodeURIComponent(id)}`}
                 class="sf-btn ghost"
-                style="text-decoration:none;white-space:nowrap;"
+                style="text-decoration:none;white-space:nowrap;display:inline-flex;align-items:center;min-height:28px;"
                 title="Open this audit with a click-to-seek transcript"
               >Scrub Transcript</a>
             )}
           </div>
         </div>
       </div>
+
+      {/* ===== NULLIFIED (REQ-066) — an admin deleted this audit. The link was
+          already emailed, so the report still opens, but it must be impossible
+          to read it as a live score. ===== */}
+      {nullified && (
+        <div
+          id="rpt-nullified"
+          role="alert"
+          style="margin:14px 0;padding:10px 18px;border:2px solid #b91c1c;border-radius:10px;background:#fef2f2;color:#991b1b;text-align:center;"
+        >
+          <div style="font-size:26px;font-weight:900;letter-spacing:6px;line-height:1;">NULLIFIED</div>
+          <div style="margin-top:6px;font-size:12px;font-weight:600;">
+            This audit was nullified on {formatNullifiedAt(finding.nullifiedAt!)}{isAdmin && finding.nullifiedBy ? ` by ${finding.nullifiedBy}` : ""}.
+            It does not count toward any score, report or payroll, and it can't be appealed.
+          </div>
+        </div>
+      )}
 
       {/* ===== Score block ===== */}
       {finished ? (
@@ -279,7 +307,7 @@ export function AuditReport({ finding, id, auditorEmail = "", isAdmin = false }:
 
       {/* Appeal buttons (Add Genie / Direct Upload / Appeal Decision) — show on
           any finished, non-perfect audit. Centred below the score block. */}
-      {finished && passRate < 100 && (
+      {finished && passRate < 100 && !nullified && (
         <div style="display:flex;justify-content:center;margin:8px 0 24px;">
           <AppealModal
             findingId={id}

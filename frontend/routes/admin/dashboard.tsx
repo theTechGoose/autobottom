@@ -95,7 +95,7 @@ export default define.page(async function AdminDashboard(ctx) {
             hx-include="closest form"
             hx-target="#find-result"
             hx-swap="innerHTML"
-            hx-confirm="Delete this finding?"
+            hx-confirm="Delete this audit? It is nullified: removed from every report, queue and payroll entry, kept in Firestore, and its report link shows NULLIFIED."
           >Delete</button>
         </form>
         <div id="find-result" style="margin-top:8px;font-size:11px;"></div>

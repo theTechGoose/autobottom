@@ -121,18 +121,66 @@ export interface AuditHiddenEntry {
   findingId: string;
   hiddenAt: number;
   hiddenBy: string;
-  reason: "duplicate";
+  reason: "duplicate" | "nullified";
 }
 
 export async function markFindingHidden(
   orgId: OrgId,
   findingId: string,
   hiddenBy: string,
-  reason: "duplicate" = "duplicate",
+  reason: AuditHiddenEntry["reason"] = "duplicate",
 ): Promise<void> {
   await setStored("audit-hidden", orgId, [findingId], {
     findingId, hiddenAt: Date.now(), hiddenBy, reason,
   });
+  // This isolate sees its own hide at once; others within one cache cycle.
+  _hiddenCache.get(orgId)?.ids.add(findingId);
+}
+
+// ── Nullified audits (REQ-065) ───────────────────────────────────────────────
+// An admin "Delete" nullifies an audit: the document stays in Firestore for
+// research, but it leaves every index, report and view for good. This marker
+// is what makes it for good — every index writer checks it, so no re-review,
+// flip, backfill, repair or record-search self-heal can index the audit again.
+// It is its own doc, not the audit-hidden reason, because a dedup sweep may
+// re-hide the audit as a "duplicate" (overwriting that reason) and a restore
+// un-hides duplicates; neither may undo a nullification.
+
+const NULLIFIED = "audit-nullified";
+
+export interface AuditNullifiedEntry {
+  findingId: string;
+  nullifiedAt: number;
+  nullifiedBy: string;
+}
+
+export async function markFindingNullified(orgId: OrgId, entry: AuditNullifiedEntry): Promise<void> {
+  await setStored(NULLIFIED, orgId, [entry.findingId], entry);
+}
+
+/** A point read — cheap enough to sit in front of every index write. */
+export async function isFindingNullified(orgId: OrgId, findingId: string): Promise<boolean> {
+  if (!findingId) return false;
+  return (await getStored<AuditNullifiedEntry>(NULLIFIED, orgId, findingId)) !== null;
+}
+
+/** Delete every audit-done-idx and completed-audit-stat row for a finding,
+ *  wherever its key timestamp landed. Both keys embed the findingId, so a
+ *  KEYS-ONLY scan finds them without the 1000-row cap that let the old admin
+ *  delete miss the row on an 80k-row index. Returns how many rows it removed. */
+export async function deleteAllIndexRowsForFinding(orgId: OrgId, findingId: string): Promise<number> {
+  let removed = 0;
+  for (const { key } of await listStoredKeysAll("audit-done-idx", orgId)) {
+    if (key[1] === findingId) { await deleteStored("audit-done-idx", orgId, ...key); removed++; }
+  }
+  for (const { key } of await listStoredKeysAll("completed-audit-stat", orgId)) {
+    if (typeof key[0] === "string" && key[0].endsWith(`-${findingId}`)) {
+      await deleteStored("completed-audit-stat", orgId, ...key);
+      removed++;
+    }
+  }
+  await deleteStored(DONE_IDX_KEY_PTR, orgId, findingId).catch(() => {});
+  return removed;
 }
 
 export async function unmarkFindingHidden(orgId: OrgId, findingId: string): Promise<void> {
@@ -245,6 +293,10 @@ export async function trackCompleted(
 ): Promise<void> {
   await deleteStored("active-tracking", orgId, findingId);
   await deleteStored("watchdog-active", GLOBAL, findingId);
+  if (await isFindingNullified(orgId, findingId)) {
+    console.warn(`⚠️ [TRACK-COMPLETED] ${findingId}: skipped — audit is nullified`);
+    return;
+  }
   // Refuse to record a completed-stat row if the finding isn't actually
   // finished — defense against trackCompleted being called from a path that
   // wrote the row before step-finalize set the terminal status. The dashboard
@@ -493,6 +545,10 @@ export async function writeAuditDoneIndex(
   entry: AuditDoneIndexEntry,
   opts?: { assumeFinished?: boolean },
 ): Promise<boolean> {
+  if (await isFindingNullified(orgId, entry.findingId)) {
+    console.warn(`⚠️ [WRITE-DONE-IDX] ${entry.findingId}: skipped — audit is nullified`);
+    return false;
+  }
   // Same guard as updateCompletedStatScore: if the finding isn't actually
   // finished right now, refuse the index write. Catches future callers that
   // forget to gate on status and prevents stale "Recently Completed" rows
@@ -561,6 +617,7 @@ export async function repairRecordIndexForFinding(
 ): Promise<{ repaired: boolean; recordId?: string; reason?: string }> {
   const finding = await getFinding(orgId, findingId);
   if (!finding) return { repaired: false, reason: "finding-not-found" };
+  if (await isFindingNullified(orgId, findingId)) return { repaired: false, reason: "nullified" };
   if (finding.findingStatus !== "finished") {
     return { repaired: false, reason: `findingStatus=${finding.findingStatus}` };
   }
@@ -654,6 +711,9 @@ export async function restoreHiddenFinding(
   findingId: string,
 ): Promise<{ ok: boolean; wasHidden: boolean; recordId?: string; reason?: string }> {
   const wasHidden = (await getHiddenFindingIds(orgId)).has(findingId);
+  if (await isFindingNullified(orgId, findingId)) {
+    return { ok: false, wasHidden, reason: "nullified — a deleted audit is never restored to the reports" };
+  }
   await unmarkFindingHidden(orgId, findingId);
   const repair = await repairRecordIndexForFinding(orgId, findingId);
   console.log(`🔧 [RESTORE-FINDING] ${findingId}: wasHidden=${wasHidden} reindexed=${repair.repaired} recordId=${repair.recordId ?? "?"}`);
@@ -757,6 +817,12 @@ async function _queryAuditDoneIndexRaw(orgId: OrgId, from: number, to: number): 
 // 60s SWR cache keyed by `${orgId}:${recordId}` gives near-instant
 // repeat hits and amortizes the scan cost across burst usage.
 const _findByRecordCache = new Map<string, { value: AuditDoneIndexEntry[]; expiresAt: number }>();
+
+/** Drop this isolate's cached record-search result, so a search right after an
+ *  audit leaves the index reads the index again. */
+export function forgetRecordSearch(orgId: OrgId, recordId: string): void {
+  _findByRecordCache.delete(`${orgId}:${recordId}`);
+}
 const _findByRecordPending = new Map<string, Promise<AuditDoneIndexEntry[]>>();
 const FIND_BY_RECORD_TTL_MS = 60_000;
 
@@ -1292,6 +1358,7 @@ export async function collapseDuplicateIndexRows(
 // ── Chargeback Entries ───────────────────────────────────────────────────────
 
 export async function saveChargebackEntry(orgId: OrgId, entry: ChargebackEntry): Promise<void> {
+  if (await isFindingNullified(orgId, entry.findingId)) return;
   await setStored("chargeback-entry", orgId, [entry.findingId], entry);
 }
 
@@ -1329,6 +1396,7 @@ export async function getChargebackEntries(orgId: OrgId, since: number, until: n
 // ── Wire Deduction Entries ───────────────────────────────────────────────────
 
 export async function saveWireDeductionEntry(orgId: OrgId, entry: WireDeductionEntry): Promise<void> {
+  if (await isFindingNullified(orgId, entry.findingId)) return;
   await setStored("wire-deduction-entry", orgId, [entry.findingId], entry);
 }
 

@@ -199,6 +199,10 @@ export async function populateReviewQueue(
   // whose answeredQuestions get wiped a moment later — reviewers then see
   // questions that don't exist on the finding doc, and finalize aborts.
   const liveFinding = await getFinding(orgId, findingId);
+  if (liveFinding?.nullifiedAt) {
+    console.warn(`⚠️ [POPULATE-REVIEW-QUEUE] ${findingId}: skipped — audit is nullified`);
+    return;
+  }
   if (liveFinding && liveFinding.findingStatus !== "finished") {
     console.warn(`⚠️ [POPULATE-REVIEW-QUEUE] ${findingId}: skipped — finding.findingStatus=${liveFinding.findingStatus} (expected "finished")`);
     return;

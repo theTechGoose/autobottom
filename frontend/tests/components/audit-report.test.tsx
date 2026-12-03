@@ -260,3 +260,21 @@ Deno.test("REQ-017: the report shows the three appeal buttons centred under the 
   assert(at[0] < at[1] && at[1] < at[2], "in the order Add Genie, Direct Upload, Appeal Decision");
   assertNotContains(html, "File Appeal");
 });
+
+Deno.test("REQ-066: a nullified audit's report carries a NULLIFIED banner and no appeal buttons", () => {
+  const failed = {
+    answeredQuestions: [{ header: "Q1", answer: "Yes" }, { header: "Q2", answer: "No" }],
+  };
+  const live = renderHTML(<AuditReport finding={baseFinding(failed)} id="fid-test" />);
+  assertNotContains(live, "NULLIFIED");
+  assertContains(live, "Appeal Decision");
+
+  const html = renderHTML(<AuditReport
+    finding={baseFinding({ ...failed, nullifiedAt: Date.UTC(2026, 11, 2, 15, 0), nullifiedBy: "admin@monsterrg.com" })}
+    id="fid-test"
+  />);
+  assertContains(html, 'id="rpt-nullified"');
+  assertContains(html, "NULLIFIED");
+  assertContains(html, "does not count");
+  assertNotContains(html, "Appeal Decision", "a nullified audit can't be appealed");
+});

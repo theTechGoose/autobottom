@@ -237,7 +237,7 @@ export async function diagnoseDuplicateRecords(orgId: OrgId, since: number, unti
 
 /** Release any lingering review locks for a finding. cleanupFindingFromIndices
  *  covers every other review store but not the lock table. */
-async function releaseLocksForFinding(orgId: OrgId, findingId: string): Promise<void> {
+export async function releaseLocksForFinding(orgId: OrgId, findingId: string): Promise<void> {
   const locks = await listStoredWithKeys<{ reviewer?: string }>("review-lock", orgId);
   for (const { key } of locks) {
     if (key[0] === findingId) await deleteStored("review-lock", orgId, ...key);

@@ -1279,3 +1279,22 @@ stands no taller than 90px (it was 135px).
 Tests: `e2e/nullify-audit/nullify-audit.e2e.test.ts` — "REQ-066 AMENDMENT: the
 NULLIFIED banner is smaller — still a red alert, no taller than 90px" (e2e).
 Unit n/a — a size is only measurable in a browser; int n/a — no storage change.
+## REQ-068 — A destination question cache with no expiry is a miss, not forever
+
+> "why don't we handle a destination without an expiry cache via code?"
+
+The May 6 KV → Firestore migration wrote the question caches for destinations
+66, 70 and 1302 without `_expiresAt`, so they never expired and step-prepare
+served the May questions until 2026-12-02 (audit `Q3Bsog0LydvGYww6b79kr` was
+asked "$150" while QuickBase said "$200"). `getCachedQuestions` now reads
+through `getStoredChunkedExpiring`, which treats a cache entry with no expiry
+as a miss: step-prepare asks QuickBase again and `cacheQuestions` rewrites the
+entry with its 10-minute TTL. The last-known-good fallback keeps no expiry on
+purpose and is unchanged.
+
+Tests: `src/audit/domain/data/audit-repository/int.test.ts` — "REQ-068: a
+destination's cached questions with no expiry are a cache miss…", "REQ-068:
+questions cached by the app (10-minute expiry) are still served…", "REQ-068:
+re-caching a destination that had no expiry leaves it expiring in 10 minutes…"
+(int). Unit n/a — the rule is about what is stored in Firestore, proven against
+the emulator. E2e n/a — no page shows the question cache.

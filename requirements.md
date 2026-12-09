@@ -1298,3 +1298,33 @@ questions cached by the app (10-minute expiry) are still served…", "REQ-068:
 re-caching a destination that had no expiry leaves it expiring in 10 minutes…"
 (int). Unit n/a — the rule is about what is stored in Firestore, proven against
 the emulator. E2e n/a — no page shows the question cache.
+## REQ-069 — Every Eastern midnight, freeze each reviewer's day into Firestore
+
+> "The snapshot should save every midnight to a firestore so we can just read
+> that snapshot on the retries" · "build the thing that accurately snapshots the
+> reviewer's stats at midnight" · Average Time "per audit" · judges "no" ·
+> "m:ss"
+
+At Eastern midnight the app saves one `reviewer-daily-snapshot` document for
+the Eastern calendar day that just ended (00:00:00.000 → 23:59:59.999
+America/New_York, 23 or 25 hours on DST days). Each row is one Team Member:
+**Count** = audits they reviewed that day; **Average Time** = mean gap between
+their consecutive audit completions that day, gaps over 15 minutes dropped as
+breaks — the Reviewer Leaderboard's Avg Handle math, now one shared function
+(`reviewer-cadence`) — stored in ms and as `m:ss` (blank when the day gave no
+gap). Only users with role `reviewer` count: judges never become `reviewedBy`,
+and an admin pencil-flip that stamps an admin as `reviewedBy` is not a review.
+Deleted (nullified) and duplicate-hidden audits are left out. The index is read
+live, never from the dashboard's 30s cache.
+
+The document is written once (`setStoredIfAbsent`) and kept forever: later
+ticks, retries and racing isolates read back the first answer and never
+recompute it. An hourly cron takes it at the first tick after Eastern midnight
+and catches up an hour later if that tick is lost.
+
+Tests: `frontend/tests/lib/reviewer-daily-snapshot.test.ts` — "REQ-069: …"
+(unit: Eastern day window incl. DST, m:ss, per-audit count + mean gap, reviewer
+filter, ordering, shared cadence); `src/cron/domain/business/reviewer-daily-snapshot/snapshot.int.test.ts`
+— "REQ-069: …" (int: saved to Firestore, written once, fresh read, nullified
+excluded, empty day). E2e n/a — no page shows the snapshot; the sheet that will
+read it is the next requirement.

@@ -3,6 +3,9 @@ import { withSpan, metric, flushOtel } from "@core/data/datadog-otel/mod.ts";
 import { runWatchdog } from "@cron/domain/business/watchdog/mod.ts";
 import { runEmailReportsTick } from "@reporting/domain/business/email-reports-tick/mod.ts";
 import { runWeeklySheetsExport, isWeeklySheetsFireTime, SHEET_JOBS, SHEET_JOB_NAMES } from "@cron/domain/business/weekly-sheets/mod.ts";
+import { takeReviewerDailySnapshot } from "@cron/domain/business/reviewer-daily-snapshot/mod.ts";
+import { defaultOrgId } from "@core/business/auth/mod.ts";
+import type { OrgId } from "@core/data/deno-kv/mod.ts";
 // Migration imports preserved for when migration-tick is re-enabled:
 // import { listJobs, tickJob } from "@admin/domain/business/migration/mod.ts";
 // import { runInBackgroundLane } from "@core/data/firestore/mod.ts";
@@ -75,6 +78,25 @@ export function registerCrons(): void {
         } catch (err) {
           console.error(`❌ [CRON:weekly-sheets] ${job} threw:`, err);
         }
+      }
+    }, {}, "internal");
+    await flushOtel();
+  });
+
+  // Nightly reviewer snapshot (REQ-069) — freezes each reviewer's Count +
+  // Average Time for the Eastern day that just ended into Firestore. Hourly on
+  // the UTC hour, which is always an Eastern hour too, so the first tick after
+  // Eastern midnight takes it; every later tick finds the day's doc and does
+  // nothing, and a midnight tick lost to a deploy is caught up an hour later.
+  Deno.cron("reviewer-daily-snapshot", "0 * * * *", async () => {
+    await withSpan("cron.reviewer-daily-snapshot", async (span) => {
+      try {
+        const { created, snapshot } = await takeReviewerDailySnapshot(defaultOrgId() as OrgId, Date.now());
+        span.setAttribute("cron.snapshot.date", snapshot.date);
+        span.setAttribute("cron.snapshot.created", String(created));
+        span.setAttribute("cron.snapshot.reviewers", snapshot.rows.length);
+      } catch (err) {
+        console.error("❌ [CRON:reviewer-daily-snapshot] threw:", err);
       }
     }, {}, "internal");
     await flushOtel();

@@ -1328,3 +1328,31 @@ filter, ordering, shared cadence); `src/cron/domain/business/reviewer-daily-snap
 — "REQ-069: …" (int: saved to Firestore, written once, fresh read, nullified
 excluded, empty day). E2e n/a — no page shows the snapshot; the sheet that will
 read it is the next requirement.
+
+## REQ-070 — Post each night's reviewer snapshot to the `audits_completed` sheet
+
+> "can you update a google sheet every morning? … the tab called
+> 'audits_completed', there are these colmns: Date Team Member Count Average
+> Time" · "can we run at 12 am, then have a normal re-run policy that lasts for
+> 24 hours? … read that snapshot on the retries" · "No let's just autowrite to
+> the sheet."
+
+Every hourly tick, after freezing yesterday (REQ-069), the app appends that
+day's frozen rows to the `audits_completed` tab of the spreadsheet in
+`AUDITS_COMPLETED_SHEET_ID`, one row per Team Member: **Date** (YYYY-MM-DD,
+Eastern) | **Team Member** | **Count** | **Average Time** (m:ss). It signs in
+with the service account in `SHEETS_SA_S3_KEY` (the Firebase account,
+`credentials/firebase-sa.json`, shared on the sheet as Editor).
+
+Retries post the saved snapshot, never a fresh query. A day is posted at most
+once: a permanent `posted` marker, a 10-minute lease against two isolates
+posting together, and rows whose Date + Team Member are already on the tab are
+skipped. A failed post is retried every hour for the rest of the Eastern day;
+at the next midnight a still-unposted day is marked given up and logged once
+(the snapshot stays in Firestore). A day nobody reviewed posts no rows.
+
+Tests: `frontend/tests/lib/reviewer-snapshot-sheet.test.ts` — "REQ-070: …"
+(unit: column order, empty day); `src/cron/domain/business/reviewer-daily-snapshot/sheet.int.test.ts`
+— "REQ-070: …" (int, Sheets fake: posted at midnight, never twice, rows already
+on the sheet skipped, retry posts the frozen numbers, given up after 24h).
+E2e n/a — a cron writing to Google Sheets; no page shows it.

@@ -111,3 +111,9 @@ export function buildSnapshotRows(
   }
   return rows.sort((a, b) => b.count - a.count || a.teamMember.localeCompare(b.teamMember));
 }
+
+/** One `audits_completed` row per Team Member (REQ-070):
+ *  Date | Team Member | Count | Average Time — the tab's column order. */
+export function sheetRows(snapshot: { date: string; rows: SnapshotRow[] }): (string | number)[][] {
+  return snapshot.rows.map((r) => [snapshot.date, r.teamMember, r.count, r.averageTime]);
+}

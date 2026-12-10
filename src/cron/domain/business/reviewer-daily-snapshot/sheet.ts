@@ -17,8 +17,8 @@ import { postedKeys, rowKey } from "@cron/domain/business/weekly-sheets/mod.ts";
 import { getReviewerDailySnapshot, takeReviewerDailySnapshot, type ReviewerDailySnapshot } from "./mod.ts";
 import { etDayWindow, previousEtDay, sheetRows } from "./rows.ts";
 
-export const AUDITS_COMPLETED_TAB = "audits_completed";
-export const AUDITS_COMPLETED_SHEET_ENV = "AUDITS_COMPLETED_SHEET_ID";
+const AUDITS_COMPLETED_TAB = "audits_completed";
+const AUDITS_COMPLETED_SHEET_ENV = "AUDITS_COMPLETED_SHEET_ID";
 
 /** Final state of a day's post. Permanent, like the snapshot. */
 const DONE = "reviewer-snapshot-sheet";
@@ -43,7 +43,7 @@ export interface PostResult {
 }
 
 /** Append one frozen snapshot to the tab, unless it is already posted. */
-export async function postReviewerSnapshot(orgId: OrgId, snapshot: ReviewerDailySnapshot, now: number): Promise<PostResult> {
+async function postReviewerSnapshot(orgId: OrgId, snapshot: ReviewerDailySnapshot, now: number): Promise<PostResult> {
   const { date } = snapshot;
   if (await getStored<PostMarker>(DONE, orgId, date)) return { status: "already-posted" };
 

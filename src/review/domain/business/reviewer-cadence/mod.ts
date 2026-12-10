@@ -5,7 +5,7 @@
  *  A gap longer than BREAK_MS is a break, not work, and is dropped. The first
  *  audit after a break has no gap, so `handled` is always below the audit count. */
 
-export const BREAK_MS = 15 * 60_000;
+const BREAK_MS = 15 * 60_000;
 
 export interface Cadence {
   /** Audits with an in-session gap before them. */

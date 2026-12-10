@@ -572,6 +572,7 @@ Secure machine endpoint (Bearer `CANARY_SECRET`, constant-time) for an external 
 | `KV_REPORT_URL` | External report mirror (deprecated — superseded by Firestore) |
 | `SHEETS_SA_S3_KEY` | S3 object key of Google service-account JSON |
 | `CHARGEBACKS_SHEET_ID` | Target Google Sheets spreadsheet |
+| `AUDITS_COMPLETED_SHEET_ID` | Spreadsheet whose `audits_completed` tab gets the nightly reviewer rows (REQ-070) |
 | `FIREBASE_PROJECT_ID` | Keystone Firebase project ID |
 | `FIREBASE_SA_S3_KEY` | S3 object key of Firebase SA JSON |
 | `FIREBASE_COLLECTION` | Firestore collection name (default `autobottom`) |

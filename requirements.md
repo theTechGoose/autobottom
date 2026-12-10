@@ -1298,3 +1298,61 @@ questions cached by the app (10-minute expiry) are still served…", "REQ-068:
 re-caching a destination that had no expiry leaves it expiring in 10 minutes…"
 (int). Unit n/a — the rule is about what is stored in Firestore, proven against
 the emulator. E2e n/a — no page shows the question cache.
+## REQ-069 — Every Eastern midnight, freeze each reviewer's day into Firestore
+
+> "The snapshot should save every midnight to a firestore so we can just read
+> that snapshot on the retries" · "build the thing that accurately snapshots the
+> reviewer's stats at midnight" · Average Time "per audit" · judges "no" ·
+> "m:ss"
+
+At Eastern midnight the app saves one `reviewer-daily-snapshot` document for
+the Eastern calendar day that just ended (00:00:00.000 → 23:59:59.999
+America/New_York, 23 or 25 hours on DST days). Each row is one Team Member:
+**Count** = audits they reviewed that day; **Average Time** = mean gap between
+their consecutive audit completions that day, gaps over 15 minutes dropped as
+breaks — the Reviewer Leaderboard's Avg Handle math, now one shared function
+(`reviewer-cadence`) — stored in ms and as `m:ss` (blank when the day gave no
+gap). Only users with role `reviewer` count: judges never become `reviewedBy`,
+and an admin pencil-flip that stamps an admin as `reviewedBy` is not a review.
+Deleted (nullified) and duplicate-hidden audits are left out. The index is read
+live, never from the dashboard's 30s cache.
+
+The document is written once (`setStoredIfAbsent`) and kept forever: later
+ticks, retries and racing isolates read back the first answer and never
+recompute it. An hourly cron takes it at the first tick after Eastern midnight
+and catches up an hour later if that tick is lost.
+
+Tests: `frontend/tests/lib/reviewer-daily-snapshot.test.ts` — "REQ-069: …"
+(unit: Eastern day window incl. DST, m:ss, per-audit count + mean gap, reviewer
+filter, ordering, shared cadence); `src/cron/domain/business/reviewer-daily-snapshot/snapshot.int.test.ts`
+— "REQ-069: …" (int: saved to Firestore, written once, fresh read, nullified
+excluded, empty day). E2e n/a — no page shows the snapshot; the sheet that will
+read it is the next requirement.
+
+## REQ-070 — Post each night's reviewer snapshot to the `audits_completed` sheet
+
+> "can you update a google sheet every morning? … the tab called
+> 'audits_completed', there are these colmns: Date Team Member Count Average
+> Time" · "can we run at 12 am, then have a normal re-run policy that lasts for
+> 24 hours? … read that snapshot on the retries" · "No let's just autowrite to
+> the sheet."
+
+Every hourly tick, after freezing yesterday (REQ-069), the app appends that
+day's frozen rows to the `audits_completed` tab of the spreadsheet in
+`AUDITS_COMPLETED_SHEET_ID`, one row per Team Member: **Date** (YYYY-MM-DD,
+Eastern) | **Team Member** | **Count** | **Average Time** (m:ss). It signs in
+with the service account in `SHEETS_SA_S3_KEY` (the Firebase account,
+`credentials/firebase-sa.json`, shared on the sheet as Editor).
+
+Retries post the saved snapshot, never a fresh query. A day is posted at most
+once: a permanent `posted` marker, a 10-minute lease against two isolates
+posting together, and rows whose Date + Team Member are already on the tab are
+skipped. A failed post is retried every hour for the rest of the Eastern day;
+at the next midnight a still-unposted day is marked given up and logged once
+(the snapshot stays in Firestore). A day nobody reviewed posts no rows.
+
+Tests: `frontend/tests/lib/reviewer-snapshot-sheet.test.ts` — "REQ-070: …"
+(unit: column order, empty day); `src/cron/domain/business/reviewer-daily-snapshot/sheet.int.test.ts`
+— "REQ-070: …" (int, Sheets fake: posted at midnight, never twice, rows already
+on the sheet skipped, retry posts the frozen numbers, given up after 24h).
+E2e n/a — a cron writing to Google Sheets; no page shows it.

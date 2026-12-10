@@ -7,7 +7,8 @@
  *    S3_BUCKET (or AWS_S3_BUCKET)  — bucket already used elsewhere
  *    SHEETS_SA_S3_KEY              — S3 object key of the SA JSON
  *                                     (e.g. "credentials/sheets-sa.json")
- *    CHARGEBACKS_SHEET_ID          — target spreadsheet
+ *    CHARGEBACKS_SHEET_ID          — target spreadsheet (or the env var the
+ *                                     caller names, e.g. AUDITS_COMPLETED_SHEET_ID)
  *
  *  Returns null if anything is missing so the caller can surface a clear
  *  configuration error in the UI. No external deps; signing uses crypto.subtle.
@@ -23,12 +24,16 @@ export interface SheetsCredentials {
   sheetId: string;
 }
 
-/** Async — reads the SA JSON from S3 and returns the parsed credentials.
+/** Async — reads the SA JSON from S3 and returns the parsed credentials for
+ *  the spreadsheet named by env var `sheetIdEnv` (chargebacks/wire by default;
+ *  the reviewer sheet passes AUDITS_COMPLETED_SHEET_ID).
  *  Returns null on any missing config or failed lookup. */
-export async function loadSheetsCredentials(): Promise<SheetsCredentials | null> {
+export async function loadSheetsCredentials(
+  sheetIdEnv = "CHARGEBACKS_SHEET_ID",
+): Promise<SheetsCredentials | null> {
   const bucket = Deno.env.get("S3_BUCKET") ?? Deno.env.get("AWS_S3_BUCKET") ?? "";
   const saKey = Deno.env.get("SHEETS_SA_S3_KEY") ?? "";
-  const sheetId = Deno.env.get("CHARGEBACKS_SHEET_ID") ?? "";
+  const sheetId = Deno.env.get(sheetIdEnv) ?? "";
   if (!bucket || !saKey || !sheetId) return null;
   try {
     const bytes = await new S3Ref(bucket, saKey).get();

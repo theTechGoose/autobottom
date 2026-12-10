@@ -3,6 +3,7 @@ import { queryAuditDoneIndex } from "@audit/domain/data/stats-repository/mod.ts"
 import { getFinding } from "@audit/domain/data/audit-repository/mod.ts";
 import type { OrgId } from "@core/data/deno-kv/mod.ts";
 import { shortQuestionLabel } from "@core/business/question-labels/mod.ts";
+import { cadence, median } from "@review/domain/business/reviewer-cadence/mod.ts";
 
 export function computeReviewRate(decided: number, hours: number): number {
   return hours > 0 ? Math.round(decided / hours) : 0;
@@ -10,17 +11,6 @@ export function computeReviewRate(decided: number, hours: number): number {
 
 const MS_DAY = 86_400_000;
 const MS_HOUR = 3_600_000;
-/** A gap longer than this between a reviewer's consecutive audit completions is a
- *  break, not active work — excluded from cadence-based handle time. */
-const BREAK_MS = 15 * 60_000;
-
-/** Median of a numeric array (0 for empty). */
-function median(xs: number[]): number {
-  if (xs.length === 0) return 0;
-  const s = [...xs].sort((a, b) => a - b);
-  const mid = Math.floor(s.length / 2);
-  return s.length % 2 ? s[mid] : Math.round((s[mid - 1] + s[mid]) / 2);
-}
 
 export interface ReviewerBucket {
   reviewed: number;
@@ -214,23 +204,18 @@ export async function getReviewerLeaderboard(orgId: OrgId, opts?: RangeOpts): Pr
   const rows: LeaderboardRow[] = [];
   for (const [email, e] of by) {
     const reviewed = e.completedAts.length;
-    // Cadence: in-session gaps between consecutive completions (≤ BREAK_MS).
-    const ts = [...e.completedAts].sort((a, b) => a - b);
-    const gaps: number[] = [];
-    for (let i = 1; i < ts.length; i++) {
-      const g = ts[i] - ts[i - 1];
-      if (g > 0 && g <= BREAK_MS) gaps.push(g);
-    }
-    const activeMs = gaps.reduce((s, x) => s + x, 0);
-    const handledAudits = gaps.length;
+    // Cadence: in-session gaps between consecutive completions (breaks dropped).
+    const c = cadence(e.completedAts);
+    const activeMs = c.activeMs;
+    const handledAudits = c.handled;
     rows.push({
       email,
       reviewed,
       avgScore: reviewed ? Math.round(e.sum / reviewed) : 0,
       lastReviewedAt: e.last || null,
       handledAudits,
-      avgHandleMs: handledAudits ? Math.round(activeMs / handledAudits) : 0,
-      medianHandleMs: median(gaps),
+      avgHandleMs: c.avgHandleMs,
+      medianHandleMs: c.medianHandleMs,
       activeMs,
       auditsPerActiveHour: activeMs > 0 ? Math.round((handledAudits / (activeMs / MS_HOUR)) * 10) / 10 : 0,
       validQuestions: e.validQuestions,

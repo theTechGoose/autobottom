@@ -58,11 +58,14 @@ async function handle(req: Request): Promise<Response> {
     const columns = url.searchParams.get("majorDimension") === "COLUMNS";
     return Response.json({
       spreadsheetId: id,
-      valueRanges: (ranges.length ? ranges : ["Sheet1"]).map((range) => ({
-        range,
-        majorDimension: columns ? "COLUMNS" : "ROWS",
-        values: columns ? toColumns(rows) : rows,
-      })),
+      valueRanges: (ranges.length ? ranges : ["Sheet1"]).map((range) => {
+        // "Tab!B:B" asks for one column — hand back that column, not column A,
+        // or a two-column duplicate key would compare A against A.
+        const one = /!([A-Z]):\1$/.exec(range);
+        const all = columns ? toColumns(rows) : rows;
+        const values = columns && one ? [all[one[1].charCodeAt(0) - 65] ?? []] : all;
+        return { range, majorDimension: columns ? "COLUMNS" : "ROWS", values };
+      }),
     });
   }
 

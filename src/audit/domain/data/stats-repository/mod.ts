@@ -790,6 +790,13 @@ export async function queryAuditDoneIndex(orgId: OrgId, from: number, to: number
   return pending;
 }
 
+/** queryAuditDoneIndex without the per-isolate SWR cache: always a live scan.
+ *  For anything that freezes numbers (the nightly reviewer snapshot) — a
+ *  stale-by-30s answer would be written down forever. */
+export function queryAuditDoneIndexFresh(orgId: OrgId, from: number, to: number): Promise<AuditDoneIndexEntry[]> {
+  return _queryAuditDoneIndexRaw(orgId, from, to);
+}
+
 async function _queryAuditDoneIndexRaw(orgId: OrgId, from: number, to: number): Promise<AuditDoneIndexEntry[]> {
   console.log(`[AUDIT-HISTORY] [Q-IDX] start orgId=${orgId} from=${from} to=${to}`);
   let entries: AuditDoneIndexEntry[];

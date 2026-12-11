@@ -91,15 +91,23 @@ export async function stepInit(req: Request): Promise<Response> {
         return true;
       });
 
+    // Each genie lands at a fixed key under this job. One already there came
+    // down on an earlier attempt: reuse it, and ask Genie only for the rest.
+    const bucket = Deno.env.get("S3_BUCKET") ?? "";
     const results = await Promise.all(
       validIds.map(async (trimmed: string) => {
+        const key = `recordings/${finding.auditJobId}/${trimmed}.mp3`;
+        const ref = new S3Ref(bucket, key);
+        const saved = (finding.genieAttempts ?? 0) > 0 ? await ref.get() : null;
+        if (saved) {
+          console.log(`[STEP-INIT] ${findingId}: Genie ${trimmed} already in S3 from an earlier attempt`);
+          return { key, bytes: saved };
+        }
         const bytes = await downloadRecording(Number(trimmed), findingId, orgId);
         if (!bytes) {
-          console.warn(`[STEP-INIT] ${findingId}: No recording for genie ${trimmed}, skipping`);
+          console.warn(`[STEP-INIT] ${findingId}: No recording for genie ${trimmed}`);
           return null;
         }
-        const key = `recordings/${finding.auditJobId}/${trimmed}.mp3`;
-        const ref = new S3Ref(Deno.env.get("S3_BUCKET") ?? "", key);
         await ref.save(bytes);
         console.log(`[STEP-INIT] ${findingId}: Genie ${trimmed} saved (${bytes.byteLength} bytes)`);
         return { key, bytes };
@@ -108,26 +116,32 @@ export async function stepInit(req: Request): Promise<Response> {
 
     const successful = results.filter((r): r is { key: string; bytes: Uint8Array } => r !== null);
     const keys = successful.map((r) => r.key);
+    const missingIds = validIds.filter((_: string, i: number) => results[i] === null);
+
+    // REQ-071: ANY missing genie climbs the retry ladder, not only "all missing"
+    // — auditing the recordings that did come down drops the rest of the call
+    // without a word (appeal p3Sc2R9vvJsM81xvDgezx scored its original recording
+    // alone because the added one missed once).
+    const retryableIds = missingIds.filter(isRetryableGenie);
+    const attempts = (finding.genieAttempts ?? 0) + 1;
+    if (!skipGenieRetry && retryableIds.length > 0 && attempts < MAX_GENIE_RETRIES) {
+      const retryAt = Date.now() + GENIE_RETRY_DELAY_SEC * 1000;
+      finding.genieAttempts = attempts;
+      finding.genieRetryAt = retryAt;
+      await saveFinding(orgId, finding);
+      await trackActive(orgId, findingId, "genie-retry", {
+        recordId: qbRecordId || undefined,
+        isPackage: finding.recordingIdField === "GenieNumber",
+        startedAt: finding.startedAt,
+        genieRetryAt: retryAt,
+        genieAttempts: attempts,
+      });
+      await enqueueStep("init", { findingId, orgId }, GENIE_RETRY_DELAY_SEC);
+      console.log(`[STEP-INIT] ${findingId}: ⏳ Multi-genie ${keys.length}/${validIds.length} recordings — retry ${attempts}/${MAX_GENIE_RETRIES - 1} in ${GENIE_RETRY_DELAY_SEC / 60}min (missing: ${retryableIds.join(",")})`);
+      return json({ ok: true, retrying: true, attempt: attempts, retryAt, missing: retryableIds });
+    }
 
     if (keys.length === 0) {
-      const retryableIds = validIds.filter(isRetryableGenie);
-      const attempts = (finding.genieAttempts ?? 0) + 1;
-      if (!skipGenieRetry && retryableIds.length > 0 && attempts < MAX_GENIE_RETRIES) {
-        const retryAt = Date.now() + GENIE_RETRY_DELAY_SEC * 1000;
-        finding.genieAttempts = attempts;
-        finding.genieRetryAt = retryAt;
-        await saveFinding(orgId, finding);
-        await trackActive(orgId, findingId, "genie-retry", {
-          recordId: qbRecordId || undefined,
-          isPackage: finding.recordingIdField === "GenieNumber",
-          startedAt: finding.startedAt,
-          genieRetryAt: retryAt,
-          genieAttempts: attempts,
-        });
-        await enqueueStep("init", { findingId, orgId }, GENIE_RETRY_DELAY_SEC);
-        console.log(`[STEP-INIT] ${findingId}: ⏳ Multi-genie no recordings — retry ${attempts}/${MAX_GENIE_RETRIES - 1} in ${GENIE_RETRY_DELAY_SEC / 60}min (ids: ${retryableIds.join(",")})`);
-        return json({ ok: true, retrying: true, attempt: attempts, retryAt });
-      }
       const reason = retryableIds.length > 0 ? "no recordings (retries exhausted)" : "no recordings (none retryable)";
       console.warn(`[STEP-INIT] ${findingId}: Multi-genie ${reason}`);
       finding.rawTranscript = "Invalid Genie";
@@ -135,6 +149,9 @@ export async function stepInit(req: Request): Promise<Response> {
       await saveFinding(orgId, finding);
       await enqueueStep("finalize", { findingId, orgId });
       return json({ ok: true, skipped: true, reason });
+    }
+    if (missingIds.length > 0) {
+      console.warn(`[STEP-INIT] ${findingId}: Multi-genie going on with ${keys.length}/${validIds.length} recordings — still missing: ${missingIds.join(",")}`);
     }
 
     finding.s3RecordingKeys = keys;

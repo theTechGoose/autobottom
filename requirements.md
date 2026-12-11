@@ -1356,3 +1356,29 @@ Tests: `frontend/tests/lib/reviewer-snapshot-sheet.test.ts` — "REQ-070: …"
 — "REQ-070: …" (int, Sheets fake: posted at midnight, never twice, rows already
 on the sheet skipped, retry posts the frozen numbers, given up after 24h).
 E2e n/a — a cron writing to Google Sheets; no page shows it.
+
+## REQ-071 — a multi-genie audit retries every genie it couldn't download
+
+> "So when the pipeline initially asked for it, it came back as null, and we
+> just kept moving on? Why the fuck would the code do that?" · "Retry any genie
+> number? IT doesn't matter how many there are, retry all of them?" · "build
+> the worktree that retries all fucking genies. Let's do that first."
+
+Incident: appeal re-audit `p3Sc2R9vvJsM81xvDgezx` listed genies 27752151 and
+27752441. The second download came back null once, step-init skipped it, and
+the audit scored the original call alone (same 92, one audio on the report).
+
+Step-init's multi-genie path now puts ANY missing (retryable) genie on the
+10-minute retry ladder (4 attempts), not only "every genie missing". The
+genies that did download stay in S3 under the job and are reused on the
+retry; Genie is asked only for the ones still missing. Once all are in, the
+audit goes on with every recording, stitched in genie order. Unchanged: when
+the ladder runs out with a genie still missing, the audit goes on with what it
+has (holding those audits is a later decision), and Bulk Genie Retry
+(`skipGenieRetry`) never waits.
+
+Tests: `src/audit/domain/business/step-init/partial-retry.int.test.ts` —
+"REQ-071: …" (int: partial miss retries, retry re-asks only the missing genie,
+all in → stitched, ladder exhausted → goes on, skipGenieRetry → no wait).
+Unit n/a — the logic is the step handler against S3 + queue, covered at int.
+E2e n/a — a background pipeline step; no page drives it.

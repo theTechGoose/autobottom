@@ -6,9 +6,11 @@ import { genieBaseUrl } from "@core/config/endpoints.ts";
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-// Real call recordings are hundreds of KB. Anything under 50KB is junk
-// (HTML error pages, empty responses, redirect pages, etc).
-const MIN_MEANINGFUL_BYTES = 50_000;
+// REQ-072: under 15,000 bytes (~5 s at Genie's 24 kbps) is junk — an empty
+// or truncated response. Short real calls are kept: an appeal's 13-second
+// follow-up call is ~40 KB. HTML error pages are caught by content type and
+// magic bytes below, not by size.
+const MIN_RECORDING_BYTES = 15_000;
 
 type AccountRole = "primary" | "secondary";
 
@@ -262,11 +264,8 @@ async function downloadWithRetry(
       const buf = await res.arrayBuffer();
       const bytes = new Uint8Array(buf);
 
-      if (bytes.byteLength < 1024) {
-        throw new Error(`DEAD_URL: payload only ${bytes.byteLength} bytes`);
-      }
-      if (bytes.byteLength < MIN_MEANINGFUL_BYTES) {
-        throw new Error(`DEAD_URL: file is ${bytes.byteLength} bytes (< ${MIN_MEANINGFUL_BYTES} min)`);
+      if (bytes.byteLength < MIN_RECORDING_BYTES) {
+        throw new Error(`DEAD_URL: file is ${bytes.byteLength} bytes (< ${MIN_RECORDING_BYTES} min)`);
       }
       if (!isValidAudio(bytes)) {
         throw new Error(`DEAD_URL: invalid magic bytes 0x${bytes[0].toString(16).padStart(2, "0")} (size: ${bytes.byteLength})`);

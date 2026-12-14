@@ -1382,3 +1382,28 @@ Tests: `src/audit/domain/business/step-init/partial-retry.int.test.ts` —
 all in → stitched, ladder exhausted → goes on, skipGenieRetry → no wait).
 Unit n/a — the logic is the step handler against S3 + queue, covered at int.
 E2e n/a — a background pipeline step; no page drives it.
+
+## REQ-072 — a Genie recording is dead only under 15,000 bytes
+
+> "the genie is 13 seconds?!" · "Why the fuck do we have two of these .." ·
+> "get rid fo the 1024 bytes. get rid fo te 50k bytes. what if we put 15k?"
+
+Incident: appeal re-audit `J_gB8Q8BVZIEjRB7xruPe`. Genie 27752441 was a real
+13.3-second follow-up call (40,168 bytes) covering the two questions the
+original audit failed ("No Pets", "Attending Presentation Together?"). The
+downloader rejected it on all four tries as
+`DEAD_URL: file is 40168 bytes (< 50000 min)`, and the audit ran on the
+original call alone.
+
+The downloader had two size floors: 1,024 bytes (from the first commit) and
+50,000 bytes (added on top in March). The second made the first dead code and
+cut every recording under ~16.7 s. Both are replaced by ONE floor: under
+15,000 bytes (~5 s at Genie's 24 kbps) is a dead URL. The content-type and
+magic-byte checks are unchanged.
+
+Tests: `src/audit/domain/data/genie/min-bytes.int.test.ts` — "REQ-072: …"
+(int, stubbed Genie: 40,168 bytes downloads, exactly 15,000 downloads, 14,999
+rejected, 500 rejected).
+Unit n/a — the floor lives inside the download call against Genie's HTTP API,
+covered at int.
+E2e n/a — a background download step; no page drives it.

@@ -37,7 +37,7 @@ function setupEnv(): void {
 
 type Enqueued = { step: string; body: Record<string, unknown> };
 
-/** A valid-looking MP3 (ID3 magic, over Genie's 50 KB floor). */
+/** A valid-looking MP3 (ID3 magic, over Genie's 15 KB floor). */
 const GOOD_AUDIO = (() => {
   const b = new Uint8Array(60_000);
   b.set([0x49, 0x44, 0x33]);
